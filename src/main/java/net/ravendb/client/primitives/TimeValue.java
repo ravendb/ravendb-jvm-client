@@ -21,8 +21,11 @@ public class TimeValue implements Comparable<TimeValue> {
 
     static {
         ZERO._value = 0;
+        ZERO._unit = TimeValueUnit.NONE;
         MAX_VALUE._value = Integer.MAX_VALUE;
+        MAX_VALUE._unit = TimeValueUnit.NONE;
         MIN_VALUE._value = Integer.MIN_VALUE;
+        MIN_VALUE._unit = TimeValueUnit.NONE;
     }
 
     private int _value;

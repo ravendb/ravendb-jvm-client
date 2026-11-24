@@ -26,9 +26,13 @@ public class MoreLikeThisToken extends WhereToken {
         writer.append("moreLikeThis(");
 
         if (documentParameterName == null) {
-            for (int i = 0; i < whereTokens.size(); i++) {
-                DocumentQueryHelper.addSpaceIfNeeded(i > 0 ? whereTokens.get(i - 1) : null, whereTokens.get(i), writer);
-                whereTokens.get(i).writeTo(writer);
+            if (whereTokens.isEmpty()) {
+                writer.append("true");
+            } else {
+                for (int i = 0; i < whereTokens.size(); i++) {
+                    DocumentQueryHelper.addSpaceIfNeeded(i > 0 ? whereTokens.get(i - 1) : null, whereTokens.get(i), writer);
+                    whereTokens.get(i).writeTo(writer);
+                }
             }
         } else {
             writer.append("$")
