@@ -35,6 +35,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -99,7 +100,7 @@ public abstract class AbstractSubscriptionWorker<TBatch extends SubscriptionBatc
         onUnexpectedSubscriptionError.remove(handler);
     }
 
-    private final List<BiConsumer<AbstractSubscriptionWorker<TBatch, TType>, SubscriptionWorkerStatus>> onStateChanged = new ArrayList<>();
+    private final List<BiConsumer<AbstractSubscriptionWorker<TBatch, TType>, SubscriptionWorkerStatus>> onStateChanged = new CopyOnWriteArrayList<>();
 
     private volatile SubscriptionWorkerStatus _status = new SubscriptionWorkerStatus(SubscriptionWorkerState.NOT_STARTED, null, new Date(), null);
 
@@ -155,22 +156,23 @@ public abstract class AbstractSubscriptionWorker<TBatch extends SubscriptionBatc
 
         SubscriptionWorkerStatus current = _status;
         if (current.getState() == state && current.getException() == exception
-                && Objects.equals(current.failingSinceUtcInternal(), _failingSinceUtc)) {
+                && Objects.equals(current.getFailingSinceUtc(), _failingSinceUtc)) {
             return; // same state, no need to change anything
         }
 
         SubscriptionWorkerStatus status = new SubscriptionWorkerStatus(state, exception, now, _failingSinceUtc);
         _status = status;
 
-        for (BiConsumer<AbstractSubscriptionWorker<TBatch, TType>, SubscriptionWorkerStatus> handler : onStateChanged) {
-            try {
+        try {
+            // iterates a snapshot (copy-on-write), and like a C# multicast delegate, stops at the first handler that throws
+            for (BiConsumer<AbstractSubscriptionWorker<TBatch, TType>, SubscriptionWorkerStatus> handler : onStateChanged) {
                 handler.accept(this, status);
-            } catch (Exception e) {
-                // a failing handler must not take the subscription down with it, and must not replace the
-                // exception we are in the middle of reporting
-                if (_logger.isInfoEnabled()) {
-                    _logger.info("Subscription '" + _options.getSubscriptionName() + "'. onStateChanged handler threw while reporting '" + status + "'.", e);
-                }
+            }
+        } catch (Exception e) {
+            // a failing handler must not take the subscription down with it, and must not replace the
+            // exception we are in the middle of reporting
+            if (_logger.isInfoEnabled()) {
+                _logger.info("Subscription '" + _options.getSubscriptionName() + "'. onStateChanged handler threw while reporting '" + status + "'.", e);
             }
         }
     }

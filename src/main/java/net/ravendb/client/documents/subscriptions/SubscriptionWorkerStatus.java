@@ -62,10 +62,6 @@ public final class SubscriptionWorkerStatus {
         return failingSinceUtc != null ? new Date(failingSinceUtc.getTime()) : null;
     }
 
-    Date failingSinceUtcInternal() {
-        return failingSinceUtc;
-    }
-
     @Override
     public String toString() {
         String text = state + " since " + sinceUtc.toInstant();
