@@ -53,13 +53,40 @@ public class ExceptionDispatcher {
     }
 
     public static RavenException get(ObjectNode json, int code) {
-        ExceptionSchema schema = JsonExtensions.getDefaultMapper().convertValue(json, ExceptionSchema.class);
+        ExceptionSchema schema = getExceptionSchema(code, json);
 
         RavenException exception = get(schema, code);
 
         fillException(exception, json);
 
         return exception;
+    }
+
+    private static ExceptionSchema getExceptionSchema(int code, ObjectNode json) {
+        ExceptionSchema schema;
+        try {
+            schema = JsonExtensions.getDefaultMapper().convertValue(json, ExceptionSchema.class);
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot deserialize the " + code + " response. JSON: " + json, e);
+        }
+
+        if (schema == null) {
+            throw new BadResponseException("After deserialization the " + code + " response is null. JSON: " + json);
+        }
+
+        if (schema.getMessage() == null) {
+            throw new BadResponseException("After deserialization the " + code + " response property 'Message' is null. JSON: " + json);
+        }
+
+        if (schema.getError() == null) {
+            throw new BadResponseException("After deserialization the " + code + " response property 'Error' is null. JSON: " + json);
+        }
+
+        if (schema.getType() == null) {
+            throw new BadResponseException("After deserialization the " + code + " response property 'Type' is null. JSON: " + json);
+        }
+
+        return schema;
     }
 
     public static void throwException(ClassicHttpResponse response) {
@@ -109,7 +136,7 @@ public class ExceptionDispatcher {
         if (exception instanceof UnsuccessfulAiRequestException){
             UnsuccessfulAiRequestException unsuccessfulAiRequestException = (UnsuccessfulAiRequestException) exception;
             JsonNode statusCodeNode = json.get("StatusCode");
-            if (statusCodeNode != null) {
+            if (statusCodeNode != null && !statusCodeNode.isNull()) {
                 unsuccessfulAiRequestException.setStatusCode(statusCodeNode.asInt());
             }
         }
@@ -117,12 +144,12 @@ public class ExceptionDispatcher {
         if (exception instanceof RefusedToAnswerException){
             RefusedToAnswerException refusedToAnswerException = (RefusedToAnswerException) exception;
             JsonNode refusalNode = json.get("Refusal");
-            if (refusalNode != null) {
+            if (refusalNode != null && !refusalNode.isNull()) {
                 refusedToAnswerException.refusal = refusalNode.asText();
             }
 
             JsonNode finishReasonNode = json.get("FinishReason");
-            if (finishReasonNode != null) {
+            if (finishReasonNode != null && !finishReasonNode.isNull()) {
                 refusedToAnswerException.finishReason = finishReasonNode.asText();
             }
         }
@@ -130,12 +157,12 @@ public class ExceptionDispatcher {
         if (exception instanceof IndexCompilationException) {
             IndexCompilationException indexCompilationException = (IndexCompilationException) exception;
             JsonNode indexDefinitionProperty = json.get("IndexDefinitionProperty");
-            if (indexDefinitionProperty != null) {
+            if (indexDefinitionProperty != null && !indexDefinitionProperty.isNull()) {
                 indexCompilationException.setIndexDefinitionProperty(indexDefinitionProperty.asText());
             }
 
             JsonNode problematicText = json.get("ProblematicText");
-            if (problematicText != null) {
+            if (problematicText != null && !problematicText.isNull()) {
                 indexCompilationException.setProblematicText(problematicText.asText());
             }
         }
@@ -143,7 +170,7 @@ public class ExceptionDispatcher {
         if (exception instanceof RavenTimeoutException) {
             RavenTimeoutException timeoutException = (RavenTimeoutException) exception;
             JsonNode failImmediately = json.get("FailImmediately");
-            if (failImmediately != null) {
+            if (failImmediately != null && !failImmediately.isNull()) {
                 timeoutException.setFailImmediately(failImmediately.asBoolean());
             }
         }
