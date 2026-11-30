@@ -10,11 +10,26 @@ import net.ravendb.client.primitives.SharpEnum;
 import net.ravendb.client.util.UrlUtils;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 
+/**
+ * Rebuilds an index using the ResetIndexOperation. This operation removes all existing indexed data and re-indexes all items matched by the index definition.
+ * <p>
+ * <strong>Indexes scope:</strong> Both static and auto indexes can be reset.
+ * <p>
+ * <strong>Nodes scope:</strong>
+ * <ul>
+ *     <li>When resetting an index from the client, the index is reset only on the preferred node, not across all database-group nodes.</li>
+ *     <li>When resetting an index from the Studio indexes list view, the index is reset on the local node where the browser is opened, even if it is not the preferred node.</li>
+ * </ul>
+ * If the index is disabled or paused, resetting will return it to the normal running state on the local node where the action was performed.
+ */
 public class ResetIndexOperation implements IVoidMaintenanceOperation {
 
     private final String _indexName;
     private final IndexResetMode _indexResetMode;
 
+    /**
+     * @param indexName The name of the index to be reset.
+     */
     public ResetIndexOperation(String indexName) {
         this(indexName, null);
     }

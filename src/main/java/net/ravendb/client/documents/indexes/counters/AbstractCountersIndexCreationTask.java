@@ -1,5 +1,7 @@
 package net.ravendb.client.documents.indexes.counters;
 
+import net.ravendb.client.Constants;
+import net.ravendb.client.primitives.SharpEnum;
 import net.ravendb.client.documents.conventions.DocumentConventions;
 
 public class AbstractCountersIndexCreationTask extends AbstractGenericCountersIndexCreationTask {
@@ -38,6 +40,10 @@ public class AbstractCountersIndexCreationTask extends AbstractGenericCountersIn
         indexDefinitionBuilder.setPriority(getPriority());
         indexDefinitionBuilder.setState(getState());
         indexDefinitionBuilder.setDeploymentMode(getDeploymentMode());
+
+        if (searchEngineType != null) {
+            indexDefinitionBuilder.getConfiguration().put(Constants.Configuration.Indexes.INDEXING_STATIC_SEARCH_ENGINE_TYPE, SharpEnum.value(searchEngineType));
+        }
 
         return indexDefinitionBuilder.toIndexDefinition(conventions);
     }
