@@ -10,6 +10,7 @@ public interface IAbstractIndexCreationTask {
     IndexDeploymentMode getDeploymentMode();
     DocumentConventions getConventions();
     void setConventions(DocumentConventions conventions);
+    SearchEngineType getSearchEngineType();
     IndexDefinition createIndexDefinition();
     void execute(IDocumentStore store);
     void execute(IDocumentStore store, DocumentConventions conventions);
