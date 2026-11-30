@@ -30,7 +30,8 @@ public class RavenDB_22074Test extends RemoteTestBase {
 
             ExpirationConfiguration stored = getRecord(store).getExpiration();
             assertThat(stored.getMaxItemsToProcess()).isEqualTo(10L);
-            assertThat(stored).isEqualTo(configuration);
+            assertThat(stored.isDisabled()).isFalse();
+            assertThat(stored.getDeleteFrequencyInSec()).isEqualTo(100L);
         }
     }
 
@@ -46,7 +47,8 @@ public class RavenDB_22074Test extends RemoteTestBase {
 
             RefreshConfiguration stored = getRecord(store).getRefresh();
             assertThat(stored.getMaxItemsToProcess()).isEqualTo(20L);
-            assertThat(stored).isEqualTo(configuration);
+            assertThat(stored.isDisabled()).isFalse();
+            assertThat(stored.getRefreshFrequencyInSec()).isEqualTo(100L);
         }
     }
 
@@ -62,7 +64,8 @@ public class RavenDB_22074Test extends RemoteTestBase {
 
             DataArchivalConfiguration stored = getRecord(store).getDataArchival();
             assertThat(stored.getMaxItemsToProcess()).isEqualTo(30L);
-            assertThat(stored).isEqualTo(configuration);
+            assertThat(stored.isDisabled()).isFalse();
+            assertThat(stored.getArchiveFrequencyInSec()).isEqualTo(100L);
         }
     }
 
