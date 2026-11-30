@@ -699,7 +699,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
 
         PatchRequest patchRequest = new PatchRequest();
         patchRequest.setScript(scriptArray.getScript());
-        patchRequest.setValues(scriptArray.getParameters());
+        patchRequest.setValues(convertEnumsForPatching(scriptArray.getParameters()));
 
         String collectionName = _requestExecutor.getConventions().getCollectionName(entity);
         String javaType = _requestExecutor.getConventions().getJavaClassName(entity.getClass());
@@ -726,7 +726,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
     public <T, TU> void addOrPatch(String id, T entity, String pathToObject, TU value) {
         PatchRequest patchRequest = new PatchRequest();
         patchRequest.setScript("this." + pathToObject + " = args.val_" + _valsCount);
-        patchRequest.setValues(Collections.singletonMap("val_" + _valsCount, value));
+        patchRequest.setValues(Collections.singletonMap("val_" + _valsCount, convertEnumForPatching(value)));
 
         String collectionName = _requestExecutor.getConventions().getCollectionName(entity);
         String javaType = _requestExecutor.getConventions().getJavaClassName(entity.getClass());
@@ -764,9 +764,9 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
                 JsonPatchDocument jsonPatch = new JsonPatchDocument();
 
                 if (isNamedMemberAccess(path)) {
-                    jsonPatch.add(jsonPointer, value);
+                    jsonPatch.add(jsonPointer, convertEnumForPatching(value));
                 } else {
-                    jsonPatch.replace(jsonPointer, value);
+                    jsonPatch.replace(jsonPointer, convertEnumForPatching(value));
                 }
 
                 deferJsonPatchIfNotMerged(id, jsonPatch);
@@ -776,7 +776,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
 
         PatchRequest patchRequest = new PatchRequest();
         patchRequest.setScript("this." + path + " = args.val_" + _valsCount + ";");
-        patchRequest.setValues(Collections.singletonMap("val_" + _valsCount, value));
+        patchRequest.setValues(Collections.singletonMap("val_" + _valsCount, convertEnumForPatching(value)));
 
         _valsCount++;
 
@@ -805,7 +805,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
 
         PatchRequest patchRequest = new PatchRequest();
         patchRequest.setScript(scriptArray.getScript());
-        patchRequest.setValues(scriptArray.getParameters());
+        patchRequest.setValues(convertEnumsForPatching(scriptArray.getParameters()));
 
         if (!tryMergePatches(id, patchRequest)) {
             defer(new PatchCommandData(id, null, patchRequest, null));
@@ -832,7 +832,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
 
         PatchRequest patchRequest = new PatchRequest();
         patchRequest.setScript(scriptMap.getScript());
-        patchRequest.setValues(scriptMap.getParameters());
+        patchRequest.setValues(convertEnumsForPatching(scriptMap.getParameters()));
 
         if (!tryMergePatches(id, patchRequest)) {
             defer(new PatchCommandData(id, null, patchRequest, null));
@@ -867,6 +867,27 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
 
     private static final Pattern PATH_SEGMENT = Pattern.compile("([A-Za-z_$][A-Za-z0-9_$]*)((?:\\[(?:0|[1-9][0-9]{0,8})])*)");
     private static final Pattern PATH_INDEXER = Pattern.compile("\\[([0-9]+)]");
+
+    private Object convertEnumForPatching(Object value) {
+        if (value instanceof Enum && getConventions().isSaveEnumsAsIntegersForPatching()) {
+            return ((Enum<?>) value).ordinal();
+        }
+
+        return value;
+    }
+
+    private Map<String, Object> convertEnumsForPatching(Map<String, Object> values) {
+        if (!getConventions().isSaveEnumsAsIntegersForPatching()) {
+            return values;
+        }
+
+        Map<String, Object> converted = new HashMap<>(values.size());
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            converted.put(entry.getKey(), convertEnumForPatching(entry.getValue()));
+        }
+
+        return converted;
+    }
 
     private boolean useJsonPatchInSessionPatchMethods() {
         return getConventions().getSessionPatchBehavior() == SessionPatchBehavior.JSON_PATCH;
@@ -950,7 +971,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
                     if (!shouldUseJsonPatch(value)) {
                         return false;
                     }
-                    jsonPatch.add(jsonPointer + "/-", value);
+                    jsonPatch.add(jsonPointer + "/-", convertEnumForPatching(value));
                 }
             } else {
                 jsonPatch.remove(jsonPointer + "/" + operation.getIndexToRemove());
@@ -985,7 +1006,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
                 if (!shouldUseJsonPatch(operation.getValue())) {
                     return false;
                 }
-                jsonPatch.add(keyPointer, operation.getValue());
+                jsonPatch.add(keyPointer, convertEnumForPatching(operation.getValue()));
             }
         }
 
