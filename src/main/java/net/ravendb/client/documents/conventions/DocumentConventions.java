@@ -48,6 +48,7 @@ public class DocumentConventions {
     private ClientConfiguration _originalConfiguration;
     private final Map<Class, Field> _idPropertyCache = new HashMap<>();
     private boolean _saveEnumsAsIntegers;
+    private boolean _saveEnumsAsIntegersForPatching;
     private SessionPatchBehavior _sessionPatchBehavior;
     private char _identityPartsSeparator;
     private boolean _disableTopologyUpdates;
@@ -689,6 +690,23 @@ public class DocumentConventions {
     }
 
     /**
+     * Patches Enums as integers.
+     * @return true if enum values passed to session patch methods are sent as integers (their ordinal)
+     */
+    public boolean isSaveEnumsAsIntegersForPatching() {
+        return _saveEnumsAsIntegersForPatching;
+    }
+
+    /**
+     * Patches Enums as integers.
+     * @param saveEnumsAsIntegersForPatching if true, enum values passed to session patch methods are sent as integers (their ordinal)
+     */
+    public void setSaveEnumsAsIntegersForPatching(boolean saveEnumsAsIntegersForPatching) {
+        assertNotFrozen();
+        this._saveEnumsAsIntegersForPatching = saveEnumsAsIntegersForPatching;
+    }
+
+    /**
      *  Default method used when finding a collection name for a type
      *  @param clazz Class
      *  @return default collection name for class
@@ -869,6 +887,7 @@ public class DocumentConventions {
         cloned._shouldIgnoreEntityChanges = _shouldIgnoreEntityChanges;
         cloned._originalConfiguration = _originalConfiguration;
         cloned._saveEnumsAsIntegers = _saveEnumsAsIntegers;
+        cloned._saveEnumsAsIntegersForPatching = _saveEnumsAsIntegersForPatching;
         cloned._sessionPatchBehavior = _sessionPatchBehavior;
         cloned._identityPartsSeparator = _identityPartsSeparator;
         cloned._disableTopologyUpdates = _disableTopologyUpdates;
