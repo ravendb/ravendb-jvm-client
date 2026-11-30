@@ -111,7 +111,6 @@ public class LoadTest extends RemoteTestBase {
 
 
     @Test
-    @Disabled("waiting for IncludesUtils")
     public void loadWithIncludesAndMissingDocument() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
 

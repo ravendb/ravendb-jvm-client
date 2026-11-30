@@ -7,7 +7,7 @@ public class SessionOptions {
     private boolean noTracking;
     private boolean noCaching;
     private RequestExecutor requestExecutor;
-    private TransactionMode transactionMode;
+    private TransactionMode transactionMode = TransactionMode.SINGLE_NODE;
     private Boolean disableAtomicDocumentWritesInClusterWideTransaction;
     private ShardedBatchBehavior shardedBatchBehavior;
     private OptimisticConcurrencyMode optimisticConcurrencyMode;

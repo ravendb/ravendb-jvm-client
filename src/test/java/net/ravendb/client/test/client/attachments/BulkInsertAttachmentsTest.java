@@ -5,7 +5,10 @@ import net.ravendb.client.documents.BulkInsertOperation;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.operations.attachments.AttachmentIteratorResult;
 import net.ravendb.client.documents.operations.attachments.AttachmentRequest;
+import net.ravendb.client.documents.operations.attachments.CloseableAttachmentResult;
 import net.ravendb.client.documents.operations.attachments.CloseableAttachmentsResult;
+import net.ravendb.client.documents.operations.attachments.StoreAttachmentParameters;
+import org.apache.commons.io.IOUtils;
 import net.ravendb.client.documents.operations.counters.CountersDetail;
 import net.ravendb.client.documents.operations.counters.GetCountersOperation;
 import net.ravendb.client.documents.session.IDocumentSession;
@@ -293,6 +296,30 @@ public class BulkInsertAttachmentsTest extends RemoteTestBase {
             })
                     .isInstanceOf(BulkInsertInvalidOperationException.class)
                     .hasMessageContaining("There is an already running time series operation, did you forget to close it?");
+        }
+    }
+
+    @Test
+    public void storeWithParametersRewindsStream() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            byte[] content = new byte[] { 1, 2, 3, 4, 5 };
+            ByteArrayInputStream stream = new ByteArrayInputStream(content);
+            assertThat(stream.read()).isEqualTo(1); // partially consumed - C# PrepareStream rewinds to the start
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                User user = new User();
+                bulkInsert.store(user, "users/1");
+
+                bulkInsert.attachmentsFor("users/1")
+                        .store(new StoreAttachmentParameters("a.bin", stream));
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                try (CloseableAttachmentResult attachment = session.advanced().attachments().get("users/1", "a.bin")) {
+                    assertThat(IOUtils.toByteArray(attachment.getData()))
+                            .isEqualTo(content);
+                }
+            }
         }
     }
 

@@ -99,10 +99,10 @@ public class AiConversation {
         ValidationMethods.assertNotNullOrEmpty(toolId, "toolId");
         ValidationMethods.assertNotNullOrEmpty(actionResponse, "actionResponse");
 
-        artificialActions.add(new AiAgentArtificialActionResponse() {{
-            toolId = toolId;
-            content = actionResponse;
-        }});
+        AiAgentArtificialActionResponse response = new AiAgentArtificialActionResponse();
+        response.toolId = toolId;
+        response.content = actionResponse;
+        artificialActions.add(response);
     }
 
     public <TResponse> void addArtificialActionWithResponse(String toolId, TResponse actionResponse) {

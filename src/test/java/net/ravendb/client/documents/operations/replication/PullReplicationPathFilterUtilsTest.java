@@ -43,4 +43,31 @@ public class PullReplicationPathFilterUtilsTest {
         assertThat(PullReplicationPathFilterUtils.normalizeAndValidate(new String[]{"*"}, "filter"))
                 .containsExactly("*");
     }
+
+    // ported from Node RavenDB_16961
+
+    @Test
+    public void normalizeReturnsEmptyArrayForEmptyInput() {
+        assertThat(PullReplicationPathFilterUtils.normalize(new String[0])).isEmpty();
+    }
+
+    @Test
+    public void normalizeAndValidateRejectionMessageContainsTheBadPath() {
+        assertThatThrownBy(() -> PullReplicationPathFilterUtils.normalizeAndValidate(new String[]{"users*"}, "filter"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("users*");
+    }
+
+    @Test
+    public void normalizeAndValidateRejectsLetterBeforeWildcardAfterSlash() {
+        assertThatThrownBy(() -> PullReplicationPathFilterUtils.normalizeAndValidate(new String[]{"foo/bar*"}, "filter"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("foo/bar*");
+    }
+
+    @Test
+    public void normalizeAndValidateAcceptsSlashDashWildcard() {
+        assertThat(PullReplicationPathFilterUtils.normalizeAndValidate(new String[]{"docs/-*"}, "filter"))
+                .containsExactly("docs/-*");
+    }
 }
