@@ -15,7 +15,7 @@ public class IndexPatchOptions {
     }
 
     public IndexPatchOptions(Duration waitForIndexesTimeout) {
-        this.waitForIndexesTimeout = waitForIndexesTimeout;
+        setWaitForIndexesTimeout(waitForIndexesTimeout);
     }
 
     /**
@@ -29,6 +29,11 @@ public class IndexPatchOptions {
      * @param waitForIndexesTimeout Maximum time to wait for the indexes to become non-stale.
      */
     public void setWaitForIndexesTimeout(Duration waitForIndexesTimeout) {
+        // C# WaitForIndexesTimeout is a non-nullable TimeSpan
+        if (waitForIndexesTimeout == null) {
+            throw new IllegalArgumentException("WaitForIndexesTimeout cannot be null");
+        }
+
         this.waitForIndexesTimeout = waitForIndexesTimeout;
     }
 

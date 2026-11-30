@@ -11,6 +11,7 @@ import net.ravendb.client.documents.bulkInsert.BulkInsertWriter;
 import net.ravendb.client.documents.commands.GetNextOperationIdCommand;
 import net.ravendb.client.documents.commands.KillOperationCommand;
 import net.ravendb.client.documents.commands.batches.CommandType;
+import net.ravendb.client.documents.commands.batches.PutAttachmentCommandHelper;
 import net.ravendb.client.documents.conventions.DocumentConventions;
 import net.ravendb.client.documents.identity.GenerateEntityIdOnTheClient;
 import net.ravendb.client.documents.operations.BulkInsertObserver;
@@ -482,7 +483,13 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         if (e instanceof BulkInsertClientException) {
             throw (BulkInsertClientException) e;
         }
-        BulkInsertAbortedException error = getExceptionFromOperation();
+        BulkInsertAbortedException error = null;
+        try {
+            error = getExceptionFromOperation();
+        } catch (Exception ignored) {
+            // server is probably down, will propagate the original exception
+        }
+
         if (error != null) {
             throw error;
         }
@@ -740,7 +747,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     }
 
     private boolean isHeartbeatIntervalExceeded() {
-        return new Date().getTime() - _writer.getLastFlushToStream().getTime() >= _heartbeatCheckInterval.toMillis();
+        return System.currentTimeMillis() - _writer.getLastFlushToStream().getTime() >= _heartbeatCheckInterval.toMillis();
     }
 
     private static class CountersBulkInsertOperation {
@@ -1069,18 +1076,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
          *         Thrown when the bulk insert operation is aborted due to server errors.
          */
         public void store(StoreAttachmentParameters parameters) {
-            if (parameters == null) {
-                throw new IllegalArgumentException("parameters cannot be null");
-            }
-
-            byte[] bytes;
-            try {
-                bytes = IOUtils.toByteArray(parameters.getStream());
-            } catch (IOException e) {
-                throw new RuntimeException("Unable to read attachment stream: " + e.getMessage(), e);
-            }
-
-            store(parameters.getName(), bytes, parameters.getContentType(), parameters.getRemoteParameters());
+            _operation.getAttachmentsOperation().store(_id, parameters);
         }
     }
 
@@ -1096,12 +1092,29 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         }
 
         public void store(String id, String name, byte[] bytes, String contentType, RemoteAttachmentParameters remoteParameters) {
+            store(id, name, contentType, remoteParameters, () -> bytes);
+        }
+
+        public void store(String id, StoreAttachmentParameters parameters) {
+            InputStream stream = parameters.getStream();
+            PutAttachmentCommandHelper.tryValidateStream(stream, null);
+
+            store(id, parameters.getName(), parameters.getContentType(), parameters.getRemoteParameters(), () -> {
+                PutAttachmentCommandHelper.prepareStream(stream);
+                // InputStream has no Length - the content is buffered to write ContentLength before the data
+                return IOUtils.toByteArray(stream);
+            });
+        }
+
+        private void store(String id, String name, String contentType, RemoteAttachmentParameters remoteParameters, ThrowingSupplier<byte[]> bytesSupplier) {
             try (CleanCloseable check = _operation.concurrencyCheck()) {
-                _operation.endPreviousCommandIfNeeded();
-
-                _operation.executeBeforeStore();
-
                 try {
+                    _operation.endPreviousCommandIfNeeded();
+
+                    _operation.executeBeforeStore();
+
+                    byte[] bytes = bytesSupplier.get();
+
                     if (!_operation._first) {
                         _operation.writeComma();
                     }

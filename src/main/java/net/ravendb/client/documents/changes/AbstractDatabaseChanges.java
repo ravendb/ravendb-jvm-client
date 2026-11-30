@@ -53,6 +53,7 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
 
     private final Runnable _onDispose;
     protected final String _nodeTag;
+    private final boolean _throttleConnection;
     private final AtomicBoolean _disposed = new AtomicBoolean();
     private final CountDownLatch _disposedSignal = new CountDownLatch(1);
 
@@ -81,6 +82,11 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
     private String _url;
 
     protected AbstractDatabaseChanges(RequestExecutor requestExecutor, String databaseName, ExecutorService executorService, Runnable onDispose, String nodeTag) {
+        this(requestExecutor, databaseName, executorService, onDispose, nodeTag, false);
+    }
+
+    protected AbstractDatabaseChanges(RequestExecutor requestExecutor, String databaseName, ExecutorService executorService, Runnable onDispose, String nodeTag, boolean throttleConnection) {
+        _throttleConnection = throttleConnection;
         _executorService = executorService;
         _requestExecutor = requestExecutor;
         _conventions = requestExecutor.getConventions();
@@ -332,6 +338,10 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
         }
     }
 
+    public static class OnReconnect extends VoidArgs {
+        public static final OnReconnect INSTANCE = new OnReconnect();
+    }
+
     private void doWork(String nodeTag) {
         CurrentIndexAndNode preferredNode;
         try {
@@ -340,6 +350,10 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
                     _requestExecutor.getRequestedNode(nodeTag);
             _nodeIndex = preferredNode.currentIndex;
             _serverNode = preferredNode.currentNode;
+        } catch (CancellationException e) {
+            notifyAboutError(e);
+            _tcs.cancel(false);
+            return;
         } catch (Exception e) {
             EventHelper.invoke(_connectionStatusChanged, this, EventArgs.EMPTY);
             notifyAboutError(e);
@@ -352,7 +366,7 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
         while (!_cts.getToken().isCancellationRequested()) {
             try {
                 if (!isConnected()) {
-                    String urlString = _serverNode.getUrl() + "/databases/" + _database + "/changes";
+                    String urlString = _serverNode.getUrl() + "/databases/" + _database + "/changes?throttleConnection=" + _throttleConnection;
                     URI url;
                     try {
                         // percent-encode non-ASCII characters (e.g. in database names) as UTF-8, like System.Uri does in C#
@@ -364,7 +378,7 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
 
                     _processor = new AbstractDatabaseChanges.WebSocketChangesProcessor();
                     ClientUpgradeRequest request = new ClientUpgradeRequest();
-                    request.setTimeout(10_000, TimeUnit.MILLISECONDS);
+                    request.setTimeout(15_000, TimeUnit.MILLISECONDS);
                     _clientSession = _client.connect(_processor, url, request).get();
                     timerInSec = 1;
                     wasConnected = true;
@@ -372,10 +386,11 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
                     _immediateConnection.set(1);
 
                     for (DatabaseConnectionState counter : _states.values()) {
-                        counter.onConnect.run();
+                        // re-subscribe asynchronously - a failed watch command faults the state, not the connection loop
+                        counter.set(CompletableFuture.runAsync(counter.onConnect, _executorService));
                     }
 
-                    EventHelper.invoke(_connectionStatusChanged, this, EventArgs.EMPTY);
+                    EventHelper.invoke(_connectionStatusChanged, this, OnReconnect.INSTANCE);
                 }
 
                 _processor.processing.get();
@@ -427,8 +442,8 @@ public abstract class AbstractDatabaseChanges<TDatabaseConnectionState extends A
                     // we couldn't reconnect
                     RuntimeException unwrappedException = ExceptionsUtils.unwrapException(e);
                     notifyAboutError(unwrappedException);
-                    _tcs.completeExceptionally(ee);
-                    throw unwrappedException;
+                    _tcs.completeExceptionally(unwrappedException);
+                    throw ExceptionsUtils.unwrapException(ee);
                 }
 
             } finally {

@@ -25,6 +25,7 @@ public enum LimitType {
     GEN_AI,
     AI_AGENT,
     AI_ASSISTANT,
+    QUILL,
     CORES,
     SNMP,
     POSTGRE_SQL_INTEGRATION,

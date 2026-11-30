@@ -415,6 +415,10 @@ public class DocumentConventions {
 
     public void setHttpCompressionAlgorithm(HttpCompressionAlgorithm httpCompressionAlgorithm) {
         assertNotFrozen();
+        // C# HttpCompressionAlgorithm is a non-nullable enum (default: Zstd)
+        if (httpCompressionAlgorithm == null) {
+            throw new IllegalArgumentException("HttpCompressionAlgorithm cannot be null");
+        }
         _httpCompressionAlgorithm = httpCompressionAlgorithm;
     }
 

@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Iterator;
 
 /**
@@ -34,6 +35,40 @@ public class RavenVector<T extends Number> implements IRavenVector<T> {
     private static final String VECTOR_PROPERTY_NAME = "@vector";
 
     private T[] embedding;
+
+    /**
+     * Mirrors C# <code>RavenVector(IEnumerable&lt;T&gt; embedding)</code>.
+     * Java erases <code>T</code>, so the embedding type is taken from the values; they must all share one supported type.
+     * @param embedding Embedding values
+     */
+    @SuppressWarnings("unchecked")
+    public RavenVector(Collection<T> embedding) {
+        if (embedding == null) {
+            throw new IllegalArgumentException("Embedding cannot be null");
+        }
+
+        Class<?> type = null;
+        for (T element : embedding) {
+            if (element == null) {
+                continue;
+            }
+
+            if (type == null) {
+                type = element.getClass();
+            } else if (type != element.getClass()) {
+                throw new IllegalArgumentException("All embedding values must be of the same type. Received: "
+                        + type.getName() + " and " + element.getClass().getName() + ".");
+            }
+        }
+
+        if (type == null) {
+            throw new IllegalArgumentException("Cannot determine the embedding type from a collection without non-null values. Use RavenVector(T[]) instead.");
+        }
+
+        T[] array = embedding.toArray((T[]) Array.newInstance(type, embedding.size()));
+        assertEmbeddingType(array);
+        this.embedding = array;
+    }
 
     public RavenVector(T[] embedding) {
         assertEmbeddingType(embedding);
@@ -121,7 +156,12 @@ public class RavenVector<T extends Number> implements IRavenVector<T> {
 
         @Override
         public JsonDeserializer<?> createContextual(DeserializationContext ctxt, BeanProperty property) throws JsonMappingException {
-            JavaType type = property != null ? property.getType() : ctxt.getContextualType();
+            // contextual type is the type of the value being deserialized - also for collection elements and map values,
+            // where the property type is the container (e.g. List<RavenVector<Float>>)
+            JavaType type = ctxt.getContextualType();
+            if (type == null && property != null) {
+                type = property.getType();
+            }
             if (type != null && type.containedTypeCount() == 1) {
                 return new Deserializer(type.containedType(0).getRawClass());
             }

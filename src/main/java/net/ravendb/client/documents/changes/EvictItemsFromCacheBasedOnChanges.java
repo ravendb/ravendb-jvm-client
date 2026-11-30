@@ -19,21 +19,11 @@ public class EvictItemsFromCacheBasedOnChanges implements CleanCloseable, IObser
     private final CompletableFuture _taskConnected;
     private CleanCloseable _aggressiveCachingSubscription;
 
-    /**
-     * @param store document store
-     * @param databaseName database name
-     * @deprecated the store must be notified when the changes connection is closed, use
-     * {@link #EvictItemsFromCacheBasedOnChanges(DocumentStore, String, Runnable)} instead
-     */
-    @Deprecated
     public EvictItemsFromCacheBasedOnChanges(DocumentStore store, String databaseName) {
-        this(store, databaseName, null);
-    }
-
-    public EvictItemsFromCacheBasedOnChanges(DocumentStore store, String databaseName, Runnable onDispose) {
         _databaseName = databaseName;
         _requestExecutor = store.getRequestExecutor(databaseName);
-        _changes = new AggressiveCacheDatabaseChanges(_requestExecutor, databaseName, store.getExecutorService(), onDispose);
+        _changes = new AggressiveCacheDatabaseChanges(_requestExecutor, databaseName, store.getExecutorService(),
+                () -> store.getAggressiveCacheChanges().remove(databaseName));
 
         _taskConnected = CompletableFuture.runAsync(this::ensureConnectedInternal, store.getExecutorService());
     }

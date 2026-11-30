@@ -13,6 +13,7 @@ import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -130,8 +131,43 @@ public class ExceptionDispatcherTest {
                 .isEqualTo("Sso");
         assertThat(JsonExtensions.getDefaultMapper().valueToTree(LimitType.POWER_BI).asText())
                 .isEqualTo("PowerBI");
-        assertThat(LimitType.values())
-                .hasSize(58);
+
+        // mirrors Raven.Client.Exceptions.Commercial.LimitType (names and declaration order, ordinals are used as a fallback)
+        String[] csharpNames = {
+                "InvalidLicense", "ForbiddenHost", "DynamicNodeDistribution", "ClusterSize", "SnapshotBackup",
+                "CloudBackup", "Encryption", "DocumentsCompression", "RollingIndexes", "ExternalReplication",
+                "RavenEtl", "SqlEtl", "OlapEtl", "ElasticSearchEtl", "QueueEtl", "SnowflakeEtl",
+                "EmbeddingsGeneration", "GenAi", "AiAgent", "AiAssistant", "Quill", "Cores", "Snmp",
+                "PostgreSqlIntegration", "PowerBI", "DelayedExternalReplication", "HighlyAvailableTasks",
+                "PullReplicationAsHub", "PullReplicationAsSink", "TimeSeriesRollupsAndRetention", "EncryptedBackup",
+                "AdditionalAssembliesFromNuGet", "MonitoringEndpoints", "ReadOnlyCertificates",
+                "ConcurrentSubscriptions", "TcpDataCompression", "ServerWideBackups",
+                "ServerWideExternalReplications", "ServerWideCustomSorters", "ServerWideAnalyzers",
+                "ServerWideConnectionStrings", "IndexCleanup", "PeriodicBackup", "ClientConfiguration",
+                "StudioConfiguration", "QueueSink", "CdcSink", "DataArchival", "Sharding", "Subscriptions",
+                "RevisionsConfiguration", "Expiration", "Refresh", "Indexes", "CustomSorters", "CustomAnalyzers",
+                "RemoteAttachments", "SchemaValidation", "Sso"
+        };
+
+        String[] javaNames = Arrays.stream(LimitType.values())
+                .map(x -> JsonExtensions.getDefaultMapper().valueToTree(x).asText())
+                .toArray(String[]::new);
+
+        assertThat(javaNames)
+                .containsExactly(csharpNames);
+    }
+
+    @Test
+    public void licenseLimitExceptionParsesQuillLimitType() {
+        ObjectNode json = serverError("Raven.Client.Exceptions.Commercial.LicenseLimitException", "limit");
+        json.put("LimitType", "Quill");
+
+        RavenException exception = ExceptionDispatcher.get(json, 402, null);
+
+        assertThat(exception)
+                .isInstanceOf(LicenseLimitException.class);
+        assertThat(((LicenseLimitException) exception).getLimitType())
+                .isEqualTo(LimitType.QUILL);
     }
 
     @Test

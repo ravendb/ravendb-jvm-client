@@ -111,4 +111,12 @@ public class LogsConfigurationTest extends RemoteTestBase {
         assertThatThrownBy(() -> new LogFilter(LogLevel.DEBUG, LogLevel.ERROR, null, LogFilterAction.LOG))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    public void minLevelDefaultsToTraceLikeCSharp() {
+        // C# MinLevel is a non-nullable LogLevel enum - default(LogLevel) == Trace
+        assertThat(new SetLogsConfigurationOperation.LogsConfiguration().getMinLevel()).isEqualTo(LogLevel.TRACE);
+        assertThat(new SetLogsConfigurationOperation.MicrosoftLogsConfiguration().getMinLevel()).isEqualTo(LogLevel.TRACE);
+        assertThat(new SetLogsConfigurationOperation.AdminLogsConfiguration().getMinLevel()).isEqualTo(LogLevel.TRACE);
+    }
 }

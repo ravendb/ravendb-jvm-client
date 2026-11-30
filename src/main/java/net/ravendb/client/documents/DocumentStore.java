@@ -80,6 +80,14 @@ public class DocumentStore extends DocumentStoreBase {
     }
 
     /**
+     * For internal use only - do not modify the returned map.
+     * @return aggressive cache changes listeners, per database
+     */
+    public ConcurrentMap<String, Lazy<EvictItemsFromCacheBasedOnChanges>> getAggressiveCacheChanges() {
+        return _aggressiveCacheChanges;
+    }
+
+    /**
      * Gets the identifier for this store.
      */
     public String getIdentifier() {
@@ -405,7 +413,7 @@ public class DocumentStore extends DocumentStoreBase {
         Lazy<EvictItemsFromCacheBasedOnChanges> lazy = _aggressiveCacheChanges.get(database);
 
         if (lazy == null) {
-            lazy = _aggressiveCacheChanges.computeIfAbsent(database, db -> new Lazy<>(() -> new EvictItemsFromCacheBasedOnChanges(this, database, () -> _aggressiveCacheChanges.remove(database))));
+            lazy = _aggressiveCacheChanges.computeIfAbsent(database, db -> new Lazy<>(() -> new EvictItemsFromCacheBasedOnChanges(this, database)));
         }
 
         lazy.getValue(); // force evaluation

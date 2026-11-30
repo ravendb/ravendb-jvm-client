@@ -390,6 +390,29 @@ public class WhatChangedTest extends RemoteTestBase {
     }
 
     @Test
+    public void hasChanged_PuttingIdenticalMetadataDoesNotReportChanges() throws Exception {
+        try (DocumentStore store = getDocumentStore()) {
+            try (IDocumentSession session = store.openSession()) {
+                User user = new User();
+                user.setName("user1");
+                session.store(user, "users/1");
+                session.advanced().getMetadataFor(user).put("Tags", new String[] { "a" });
+                session.saveChanges();
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = session.load(User.class, "users/1");
+                session.advanced().getMetadataFor(user).put("Tags", new String[] { "a" });
+
+                // mirrors C#: HasChanged/HasChanges are decided by EntityChanged only
+                assertThat(session.advanced().whatChanged()).isEmpty();
+                assertThat(session.advanced().hasChanged(user)).isFalse();
+                assertThat(session.advanced().hasChanges()).isFalse();
+            }
+        }
+    }
+
+    @Test
     public void whatChanged_ReadingMetadataDoesNotReportChanges() throws Exception {
         try (DocumentStore store = getDocumentStore()) {
             try (IDocumentSession session = store.openSession()) {

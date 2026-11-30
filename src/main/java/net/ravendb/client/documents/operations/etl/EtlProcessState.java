@@ -4,6 +4,7 @@ import net.ravendb.client.serverwide.IDatabaseTaskStatus;
 
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -92,6 +93,6 @@ public final class EtlProcessState implements IDatabaseTaskStatus {
     }
 
     public static String generateItemName(String databaseName, String configurationName, String transformationName) {
-        return "values/" + databaseName + "/etl/" + configurationName.toLowerCase() + "/" + transformationName.toLowerCase();
+        return "values/" + databaseName + "/etl/" + configurationName.toLowerCase(Locale.ROOT) + "/" + transformationName.toLowerCase(Locale.ROOT);
     }
 }

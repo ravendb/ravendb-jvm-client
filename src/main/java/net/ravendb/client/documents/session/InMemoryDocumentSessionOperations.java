@@ -1388,9 +1388,9 @@ public abstract class InMemoryDocumentSessionOperations implements CleanCloseabl
      */
     public boolean hasChanges() {
         for (DocumentsByEntityHolder.DocumentsByEntityEnumeratorResult entity : documentsByEntity) {
-            boolean dirtyMetadata = updateMetadataModifications(entity.getValue());
+            updateMetadataModifications(entity.getValue());
             ObjectNode document = entityToJson.convertEntityToJson(entity.getKey(), entity.getValue());
-            if (dirtyMetadata || entityChanged(document, entity.getValue(), null)) {
+            if (entityChanged(document, entity.getValue(), null)) {
                 return true;
             }
         }
@@ -1411,9 +1411,9 @@ public abstract class InMemoryDocumentSessionOperations implements CleanCloseabl
             return false;
         }
 
-        boolean dirtyMetadata = updateMetadataModifications(documentInfo);
+        updateMetadataModifications(documentInfo);
         ObjectNode document = entityToJson.convertEntityToJson(entity, documentInfo);
-        return dirtyMetadata || entityChanged(document, documentInfo, null);
+        return entityChanged(document, documentInfo, null);
     }
 
     public void waitForReplicationAfterSaveChanges() {

@@ -80,6 +80,8 @@ public class Constants {
             public static final String AI_AGENT_CONVERSATION_COLLECTION = "@conversations";
 
             public static final String AI_AGENT_CONVERSATION_HISTORY_COLLECTION = "@conversations-history";
+
+            public static final String AI_AGENT_CONVERSATION_DEBUG_COLLECTION = "@conversations-debug";
         }
 
         public static class Indexing {

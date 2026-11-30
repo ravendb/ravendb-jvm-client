@@ -23,7 +23,7 @@ public class SetLogsConfigurationOperation implements IVoidServerOperation {
     private final Object _parameters;
 
     public static final class LogsConfiguration {
-        private LogLevel minLevel;
+        private LogLevel minLevel = LogLevel.TRACE; // C# non-nullable enum default
         private List<LogFilter> filters = new ArrayList<>();
         private LogFilterAction logFilterDefaultAction = LogFilterAction.NEUTRAL;
 
@@ -60,7 +60,7 @@ public class SetLogsConfigurationOperation implements IVoidServerOperation {
     }
 
     public static final class MicrosoftLogsConfiguration {
-        private LogLevel minLevel;
+        private LogLevel minLevel = LogLevel.TRACE; // C# non-nullable enum default
 
         public MicrosoftLogsConfiguration() {
         }
@@ -79,7 +79,7 @@ public class SetLogsConfigurationOperation implements IVoidServerOperation {
     }
 
     public static final class AdminLogsConfiguration {
-        private LogLevel minLevel;
+        private LogLevel minLevel = LogLevel.TRACE; // C# non-nullable enum default
         private List<LogFilter> filters = new ArrayList<>();
         private LogFilterAction logFilterDefaultAction = LogFilterAction.NEUTRAL;
 
