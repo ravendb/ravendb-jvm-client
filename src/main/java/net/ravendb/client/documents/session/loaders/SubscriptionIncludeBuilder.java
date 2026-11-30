@@ -74,8 +74,7 @@ public class SubscriptionIncludeBuilder extends IncludeBuilderBase implements IS
 
     @Override
     public ISubscriptionIncludeBuilder includeAllTimeSeries() {
-        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, null, null);
-        return this;
+        return includeAllTimeSeries((Date) null, (Date) null);
     }
 
     @Override
