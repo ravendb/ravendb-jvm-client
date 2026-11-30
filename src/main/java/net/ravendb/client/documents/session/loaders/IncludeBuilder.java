@@ -92,8 +92,7 @@ public class IncludeBuilder extends IncludeBuilderBase implements IIncludeBuilde
 
     @Override
     public IIncludeBuilder includeAllTimeSeries() {
-        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, null, null);
-        return this;
+        return includeAllTimeSeries((Date) null, (Date) null);
     }
 
     @Override
