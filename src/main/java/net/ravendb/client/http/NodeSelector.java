@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class NodeSelector implements CleanCloseable {
 
     private final ExecutorService executorService;
-    private Timer _updateFastestNodeTimer;
+    private volatile Timer _updateFastestNodeTimer;
     protected NodeSelectorState _state;
 
     public Topology getTopology() {
@@ -255,10 +255,30 @@ public class NodeSelector implements CleanCloseable {
         }
     }
 
+    void disableFastestNodeReadBalance() {
+        if (_updateFastestNodeTimer == null) {
+            return;
+        }
+
+        synchronized (_timerCreationLocker) {
+            if (_updateFastestNodeTimer == null) {
+                return;
+            }
+
+            _updateFastestNodeTimer.close();
+            _updateFastestNodeTimer = null;
+
+            NodeSelectorState state = _state;
+            state.speedTestMode.set(0);
+            Arrays.fill(state.fastestRecords, 0);
+        }
+    }
+
     @Override
     public void close() {
-        if (_updateFastestNodeTimer != null) {
-            _updateFastestNodeTimer.close();
+        Timer updateFastestNodeTimer = _updateFastestNodeTimer;
+        if (updateFastestNodeTimer != null) {
+            updateFastestNodeTimer.close();
         }
     }
 
