@@ -1,7 +1,5 @@
 package net.ravendb.client.documents.operations.refresh;
 
-import java.util.Objects;
-
 /**
  * The configuration settings for the refresh feature.
  * Refresh settings control the automatic update behavior of documents at specified intervals.
@@ -58,23 +56,5 @@ public class RefreshConfiguration {
      */
     public void setMaxItemsToProcess(Long maxItemsToProcess) {
         this.maxItemsToProcess = maxItemsToProcess;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        RefreshConfiguration that = (RefreshConfiguration) o;
-        return disabled == that.disabled
-                && Objects.equals(refreshFrequencyInSec, that.refreshFrequencyInSec)
-                && Objects.equals(maxItemsToProcess, that.maxItemsToProcess);
-    }
-
-    @Override
-    public int hashCode() {
-        int hashCode = Boolean.hashCode(disabled);
-        hashCode = (hashCode * 397) ^ (refreshFrequencyInSec != null ? refreshFrequencyInSec.hashCode() : 0);
-        hashCode = (hashCode * 397) ^ (maxItemsToProcess != null ? maxItemsToProcess.hashCode() : 0);
-        return hashCode;
     }
 }
