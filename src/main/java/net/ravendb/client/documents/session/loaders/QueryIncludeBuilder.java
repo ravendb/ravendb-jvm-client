@@ -121,6 +121,18 @@ public class QueryIncludeBuilder extends IncludeBuilderBase implements IQueryInc
     }
 
     @Override
+    public IQueryIncludeBuilder includeAllTimeSeries() {
+        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, null, null);
+        return this;
+    }
+
+    @Override
+    public IQueryIncludeBuilder includeAllTimeSeries(Date from, Date to) {
+        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, from, to);
+        return this;
+    }
+
+    @Override
     public IQueryIncludeBuilder includeRevisions(Date before) {
         _includeRevisionsBefore(before);
         return this;

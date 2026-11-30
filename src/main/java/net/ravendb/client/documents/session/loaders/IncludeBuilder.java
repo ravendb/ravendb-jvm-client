@@ -91,6 +91,18 @@ public class IncludeBuilder extends IncludeBuilderBase implements IIncludeBuilde
     }
 
     @Override
+    public IIncludeBuilder includeAllTimeSeries() {
+        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, null, null);
+        return this;
+    }
+
+    @Override
+    public IIncludeBuilder includeAllTimeSeries(Date from, Date to) {
+        _includeTimeSeriesFromTo("", Constants.TimeSeries.ALL, from, to);
+        return this;
+    }
+
+    @Override
     public IIncludeBuilder includeRevisions(String changeVectorPaths) {
         _withAlias();
         _includeRevisionsByChangeVectors(changeVectorPaths);
