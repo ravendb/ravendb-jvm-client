@@ -406,6 +406,12 @@ public class DocumentConventions {
     }
 
     public void setEntityMapper(ObjectMapper entityMapper) {
+        assertNotFrozen();
+
+        if (entityMapper == null) {
+            throw new IllegalArgumentException("EntityMapper cannot be null");
+        }
+
         _entityMapper = entityMapper;
     }
 
@@ -1062,7 +1068,7 @@ public class DocumentConventions {
     }
 
     public void freeze() {
-        if (_saveEnumsAsIntegers && _entityMapper != null && !_entityMapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)) {
+        if (_saveEnumsAsIntegers) {
             _entityMapper = _entityMapper.copy().enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
         }
 
