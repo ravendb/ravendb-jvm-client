@@ -690,7 +690,8 @@ public class DocumentConventions {
     /**
      * Saves Enums as integers and instruct the Linq provider to query enums as integer values.
      * When enabled, the entity mapper writes enum values as their ordinal (dictionary keys keep the enum name).
-     * Applied when the conventions are frozen (on documentStore.initialize()).
+     * Applied when the conventions are frozen (on documentStore.initialize()) on a copy of the entity mapper,
+     * unless the mapper already has SerializationFeature.WRITE_ENUMS_USING_INDEX enabled.
      * @param saveEnumsAsIntegers value to set
      */
     public void setSaveEnumsAsIntegers(boolean saveEnumsAsIntegers) {
@@ -1068,8 +1069,14 @@ public class DocumentConventions {
     }
 
     public void freeze() {
-        if (_saveEnumsAsIntegers) {
-            _entityMapper = _entityMapper.copy().enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+        if (_saveEnumsAsIntegers && !_entityMapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)) {
+            try {
+                _entityMapper = _entityMapper.copy().enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+            } catch (IllegalStateException e) {
+                throw new IllegalStateException("Cannot apply saveEnumsAsIntegers to entity mapper of type "
+                        + _entityMapper.getClass().getName()
+                        + ". Override ObjectMapper.copy() in this type, or enable SerializationFeature.WRITE_ENUMS_USING_INDEX on the mapper before documentStore.initialize()", e);
+            }
         }
 
         _frozen = true;
