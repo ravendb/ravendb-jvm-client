@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * Node of the query plan returned by the server (Corax) inside query timings.
- * The raw plan is exposed by {@link QueryTimings#getQueryPlan()} and can be mapped to this class.
+ * Exposed by {@link QueryTimings#getQueryPlanNode()}; the raw JSON plan is available via {@link QueryTimings#getQueryPlan()}.
  */
 public class QueryInspectionNode {
     private String operation;
