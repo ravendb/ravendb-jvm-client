@@ -1,6 +1,7 @@
 package net.ravendb.client.documents.subscriptions;
 
 import java.util.Date;
+import java.util.Objects;
 
 /**
  * An immutable snapshot of what a subscription worker was doing at a single point in time. Taking a snapshot
@@ -17,7 +18,7 @@ public final class SubscriptionWorkerStatus {
     SubscriptionWorkerStatus(SubscriptionWorkerState state, Exception exception, Date sinceUtc, Date failingSinceUtc) {
         this.state = state;
         this.exception = exception;
-        this.sinceUtc = sinceUtc;
+        this.sinceUtc = Objects.requireNonNull(sinceUtc, "sinceUtc");
         this.failingSinceUtc = failingSinceUtc;
     }
 
@@ -48,7 +49,7 @@ public final class SubscriptionWorkerStatus {
      * @return when the worker entered this state
      */
     public Date getSinceUtc() {
-        return sinceUtc != null ? new Date(sinceUtc.getTime()) : null;
+        return new Date(sinceUtc.getTime());
     }
 
     /**
