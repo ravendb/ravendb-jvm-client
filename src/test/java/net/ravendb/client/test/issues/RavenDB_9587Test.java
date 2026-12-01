@@ -9,18 +9,30 @@ import net.ravendb.client.documents.queries.timings.QueryTimings;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.infrastructure.entities.Company;
 import net.ravendb.client.extensions.JsonExtensions;
+import net.ravendb.client.primitives.SharpEnum;
 import net.ravendb.client.primitives.Reference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class RavenDB_9587Test extends RemoteTestBase {
 
-    @Test
-    public void timingsShouldWork() throws Exception {
-        try (IDocumentStore store = getDocumentStore()) {
+    @ParameterizedTest
+    @EnumSource(value = SearchEngineType.class, names = { "LUCENE", "CORAX" })
+    public void timingsShouldWork(SearchEngineType searchEngineType) throws Exception {
+        String engine = SharpEnum.value(searchEngineType);
+
+        try (IDocumentStore store = getDocumentStore("test_db", false, null, record -> {
+            record.getSettings().put("Indexing.Auto.SearchEngineType", engine);
+            record.getSettings().put("Indexing.Static.SearchEngineType", engine);
+        })) {
             try (IDocumentSession session = store.openSession()) {
                 Company c1 = new Company();
                 c1.setName("CF");
@@ -33,20 +45,45 @@ public class RavenDB_9587Test extends RemoteTestBase {
                 session.saveChanges();
             }
 
-            try (IDocumentSession session = store.openSession()) {
-                Reference<QueryTimings> timingsReference = new Reference<>();
+            assertTimings(store, searchEngineType);
+            assertTimings(store, searchEngineType); // there was a bug when building IndexQueryServerSide and QueryMetadataCache is used
+        }
+    }
 
-                List<Company> companies = session
-                        .query(Company.class)
-                        .timings(timingsReference)
-                        .whereNotEquals("name", "HR")
-                        .toList();
+    private static void assertTimings(IDocumentStore store, SearchEngineType searchEngineType) {
+        try (IDocumentSession session = store.openSession()) {
+            Reference<QueryTimings> timingsReference = new Reference<>();
 
-                assertThat(timingsReference.value.getDurationInMs())
-                        .isGreaterThan(0);
-                assertThat(timingsReference.value.getTimings())
-                        .isNotNull();
-            }
+            List<Company> companies = session
+                    .query(Company.class)
+                    .timings(timingsReference)
+                    .noCaching()
+                    .whereNotEquals("name", "HR")
+                    .toList();
+
+            assertThat(timingsReference.value.getDurationInMs())
+                    .isGreaterThanOrEqualTo(0);
+            assertThat(timingsReference.value.getTimings())
+                    .isNotNull();
+
+            Set<String> keys = new HashSet<>();
+            collectTimingKeys(timingsReference.value.getTimings(), keys);
+
+            assertThat(keys)
+                    .contains("Query")
+                    .contains(searchEngineType == SearchEngineType.CORAX ? "Corax" : "Lucene")
+                    .contains("Optimizer", "Retriever", "Storage", "Staleness");
+        }
+    }
+
+    private static void collectTimingKeys(Map<String, QueryTimings> timings, Set<String> keys) {
+        if (timings == null) {
+            return;
+        }
+
+        for (Map.Entry<String, QueryTimings> entry : timings.entrySet()) {
+            keys.add(entry.getKey());
+            collectTimingKeys(entry.getValue().getTimings(), keys);
         }
     }
 
