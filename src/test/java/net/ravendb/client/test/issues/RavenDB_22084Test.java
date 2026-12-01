@@ -1,6 +1,9 @@
 package net.ravendb.client.test.issues;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.DocumentStore;
@@ -12,6 +15,7 @@ import net.ravendb.client.documents.operations.PatchRequest;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.infrastructure.EnableOnServer;
+import net.ravendb.client.primitives.SharpAwareJacksonAnnotationIntrospector;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -198,6 +202,54 @@ public class RavenDB_22084Test extends RemoteTestBase {
         try (IDocumentStore store = getDocumentStore()) {
             assertThatThrownBy(() -> store.getConventions().setEntityMapper(JsonExtensions.getDefaultEntityMapper()))
                     .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    public void saveEnumsAsIntegersWithNonCopyableEntityMapperShouldThrowOnInitialize() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore()) {
+            DocumentStore store = new DocumentStore(baseStore.getUrls(), baseStore.getDatabase());
+            try {
+                store.getConventions().setEntityMapper(new NonCopyableEntityMapper());
+                store.getConventions().setSaveEnumsAsIntegers(true);
+
+                assertThatThrownBy(store::initialize)
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining(NonCopyableEntityMapper.class.getName())
+                        .hasMessageContaining("WRITE_ENUMS_USING_INDEX");
+            } finally {
+                store.close();
+            }
+        }
+    }
+
+    @Test
+    public void saveEnumsAsIntegersWithNonCopyableEntityMapperAndWriteEnumsUsingIndexShouldWork() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore()) {
+            NonCopyableEntityMapper mapper = new NonCopyableEntityMapper();
+            mapper.enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+
+            try (DocumentStore store = new DocumentStore(baseStore.getUrls(), baseStore.getDatabase())) {
+                store.getConventions().setEntityMapper(mapper);
+                store.getConventions().setSaveEnumsAsIntegers(true);
+                store.initialize();
+
+                assertThat(store.getConventions().getEntityMapper())
+                        .isSameAs(mapper);
+
+                String id = storeEntity(store, Machine.create());
+
+                assertThat(getRawJson(store, id))
+                        .isEqualTo("{\"checks\":{\"ENGINE\":1,\"GEARS\":1}}");
+            }
+        }
+    }
+
+    // ObjectMapper subclass without a copy() override - Jackson's copy() throws IllegalStateException for it
+    private static class NonCopyableEntityMapper extends ObjectMapper {
+        NonCopyableEntityMapper() {
+            disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+            setAnnotationIntrospector(new SharpAwareJacksonAnnotationIntrospector());
         }
     }
 
