@@ -1,6 +1,7 @@
 package net.ravendb.client.test.issues;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
@@ -11,43 +12,119 @@ import net.ravendb.client.infrastructure.EnableOnServer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// C# RavenDB-22084 also covers SaveEnumsAsIntegers for stored entities and LINQ dictionary keys;
-// Java does not store enums as integers and patches take string paths, so only the
-// SaveEnumsAsIntegersForPatching part is ported. Java enums have no underlying value - the ordinal is sent.
+// Java enums have no underlying value, so the ordinal is written when enums are saved as integers.
+// Status (NONE, GOOD, BAD) matches the C# values; Parts does not (C# uses ENGINE = 42, GEARS = 102, BREAKS = 206).
 public class RavenDB_22084Test extends RemoteTestBase {
 
     @Test
-    public void patchOnEnumPropertyShouldSendName_JavaScript() throws Exception {
+    public void storeOnDictionaryWithEnumKeyShouldWork() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, false, false)) {
+            String id = storeEntity(store, Machine.create());
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":\"GOOD\",\"GEARS\":\"GOOD\"}}");
+        }
+    }
+
+    @Test
+    public void storeOnDictionaryWithEnumKeyAndSaveEnumsAsIntegersShouldWork() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, false)) {
+            String id = storeEntity(store, Machine.create());
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":1,\"GEARS\":1}}");
+        }
+    }
+
+    @Test
+    public void patchOnDictionaryWithEnumKeyShouldWork() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, false, false)) {
+            String id = storeEntity(store, Machine.create());
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":\"GOOD\",\"GEARS\":\"GOOD\"}}");
+
+            try (IDocumentSession session = store.openSession()) {
+                session.advanced().patch(id, "checks.ENGINE", Status.BAD);
+                session.saveChanges();
+            }
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":\"BAD\",\"GEARS\":\"GOOD\"}}");
+        }
+    }
+
+    @Test
+    public void patchOnDictionaryWithEnumKeyAndSaveEnumsAsIntegersShouldBeInconsistent() throws Exception {
+        // https://github.com/ravendb/ravendb/pull/18530#discussion_r1612819842
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, false)) {
+            String id = storeEntity(store, Machine.create());
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":1,\"GEARS\":1}}");
+
+            try (IDocumentSession session = store.openSession()) {
+                session.advanced().patch(id, "checks.ENGINE", Status.BAD);
+                session.saveChanges();
+            }
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":\"BAD\",\"GEARS\":1}}");
+        }
+    }
+
+    @Test
+    public void patchOnDictionaryWithEnumKeyAndSaveEnumsAsIntegersAndSaveEnumsAsIntegersForPatchingShouldWork() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, true)) {
+            String id = storeEntity(store, Machine.create());
+
+            try (IDocumentSession session = store.openSession()) {
+                session.advanced().patch(id, "checks.ENGINE", Status.BAD);
+                session.saveChanges();
+            }
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":2,\"GEARS\":1}}");
+        }
+    }
+
+    @Test
+    public void patchOnEnumPropertyAndSaveEnumsAsIntegersShouldBeInconsistent() throws Exception {
         patchOnEnumProperty(SessionPatchBehavior.JAVA_SCRIPT, false);
     }
 
     @Test
-    public void patchOnEnumPropertyAndSaveEnumsAsIntegersForPatchingShouldWork_JavaScript() throws Exception {
+    @EnableOnServer(thresholdVersion = "7.2")
+    public void patchOnEnumPropertyAndSaveEnumsAsIntegersShouldBeInconsistent_JsonPatch() throws Exception {
+        patchOnEnumProperty(SessionPatchBehavior.JSON_PATCH, false);
+    }
+
+    @Test
+    public void patchOnEnumPropertyAndSaveEnumsAsIntegersAndSaveEnumsAsIntegersForPatchingShouldWork() throws Exception {
         patchOnEnumProperty(SessionPatchBehavior.JAVA_SCRIPT, true);
     }
 
     @Test
     @EnableOnServer(thresholdVersion = "7.2")
-    public void patchOnEnumPropertyShouldSendName_JsonPatch() throws Exception {
-        patchOnEnumProperty(SessionPatchBehavior.JSON_PATCH, false);
-    }
-
-    @Test
-    @EnableOnServer(thresholdVersion = "7.2")
-    public void patchOnEnumPropertyAndSaveEnumsAsIntegersForPatchingShouldWork_JsonPatch() throws Exception {
+    public void patchOnEnumPropertyAndSaveEnumsAsIntegersAndSaveEnumsAsIntegersForPatchingShouldWork_JsonPatch() throws Exception {
         patchOnEnumProperty(SessionPatchBehavior.JSON_PATCH, true);
     }
 
     @Test
     public void withAddOrPatch() throws Exception {
         try (IDocumentStore baseStore = getDocumentStore();
-             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true)) {
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, true)) {
             Machine entity = Machine.create();
             String id = storeEntity(store, entity);
 
@@ -56,14 +133,13 @@ public class RavenDB_22084Test extends RemoteTestBase {
                 session.saveChanges();
             }
 
-            JsonNode checks = getRawJson(store, id).get("checks");
-            assertThat(checks.get("BREAKS").isInt()).isTrue();
-            assertThat(checks.get("BREAKS").asInt()).isEqualTo(Status.GOOD.ordinal());
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":1,\"GEARS\":1,\"BREAKS\":1}}");
         }
     }
 
     @Test
-    public void withDictionaryAdderPatch_JavaScript() throws Exception {
+    public void withDictionaryAdderPatch() throws Exception {
         withDictionaryAdderPatch(SessionPatchBehavior.JAVA_SCRIPT);
     }
 
@@ -74,7 +150,7 @@ public class RavenDB_22084Test extends RemoteTestBase {
     }
 
     @Test
-    public void withListAdderPatch_JavaScript() throws Exception {
+    public void withListAdderPatch() throws Exception {
         withListAdderPatch(SessionPatchBehavior.JAVA_SCRIPT);
     }
 
@@ -86,30 +162,25 @@ public class RavenDB_22084Test extends RemoteTestBase {
 
     private void patchOnEnumProperty(SessionPatchBehavior behavior, boolean saveEnumsAsIntegersForPatching) throws Exception {
         try (IDocumentStore baseStore = getDocumentStore();
-             IDocumentStore store = openStore(baseStore, behavior, saveEnumsAsIntegersForPatching)) {
-            Thing entity = new Thing();
-            entity.setStatus(Status.NONE);
-            String id = storeEntity(store, entity);
+             IDocumentStore store = openStore(baseStore, behavior, true, saveEnumsAsIntegersForPatching)) {
+            String id = storeEntity(store, Thing.create());
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"status\":0}");
 
             try (IDocumentSession session = store.openSession()) {
                 session.advanced().patch(id, "status", Status.BAD);
                 session.saveChanges();
             }
 
-            JsonNode status = getRawJson(store, id).get("status");
-            if (saveEnumsAsIntegersForPatching) {
-                assertThat(status.isInt()).isTrue();
-                assertThat(status.asInt()).isEqualTo(Status.BAD.ordinal());
-            } else {
-                assertThat(status.isTextual()).isTrue();
-                assertThat(status.asText()).isEqualTo("BAD");
-            }
+            assertThat(getRawJson(store, id))
+                    .isEqualTo(saveEnumsAsIntegersForPatching ? "{\"status\":2}" : "{\"status\":\"BAD\"}");
         }
     }
 
     private void withDictionaryAdderPatch(SessionPatchBehavior behavior) throws Exception {
         try (IDocumentStore baseStore = getDocumentStore();
-             IDocumentStore store = openStore(baseStore, behavior, true)) {
+             IDocumentStore store = openStore(baseStore, behavior, true, true)) {
             String id = storeEntity(store, Machine.create());
 
             try (IDocumentSession session = store.openSession()) {
@@ -118,20 +189,24 @@ public class RavenDB_22084Test extends RemoteTestBase {
                 session.saveChanges();
             }
 
-            JsonNode checks = getRawJson(store, id).get("checks");
+            JsonNode checks = getRawDocument(store, id).get("checks");
             assertThat(checks.size()).isEqualTo(3);
+
+            assertThat(checks.get("ENGINE").isInt()).isTrue();
+            assertThat(checks.get("ENGINE").asInt()).isEqualTo(1);
+
+            assertThat(checks.get("GEARS").isInt()).isTrue();
+            assertThat(checks.get("GEARS").asInt()).isEqualTo(1);
+
             assertThat(checks.get("BREAKS").isInt()).isTrue();
-            assertThat(checks.get("BREAKS").asInt()).isEqualTo(Status.BAD.ordinal());
+            assertThat(checks.get("BREAKS").asInt()).isEqualTo(2);
         }
     }
 
     private void withListAdderPatch(SessionPatchBehavior behavior) throws Exception {
         try (IDocumentStore baseStore = getDocumentStore();
-             IDocumentStore store = openStore(baseStore, behavior, true)) {
-            Stuff entity = new Stuff();
-            entity.setParts(new ArrayList<>());
-            entity.getParts().add(Parts.ENGINE);
-            String id = storeEntity(store, entity);
+             IDocumentStore store = openStore(baseStore, behavior, true, true)) {
+            String id = storeEntity(store, Stuff.create());
 
             try (IDocumentSession session = store.openSession()) {
                 Stuff item = session.load(Stuff.class, id);
@@ -139,16 +214,17 @@ public class RavenDB_22084Test extends RemoteTestBase {
                 session.saveChanges();
             }
 
-            JsonNode parts = getRawJson(store, id).get("parts");
-            assertThat(parts.size()).isEqualTo(2);
-            assertThat(parts.get(1).isInt()).isTrue();
-            assertThat(parts.get(1).asInt()).isEqualTo(Parts.GEARS.ordinal());
+            // C# expects [42,102] - Java writes the ordinals of ENGINE and GEARS
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"parts\":[0,1]}");
         }
     }
 
-    private static IDocumentStore openStore(IDocumentStore baseStore, SessionPatchBehavior behavior, boolean saveEnumsAsIntegersForPatching) {
+    private static IDocumentStore openStore(IDocumentStore baseStore, SessionPatchBehavior behavior,
+                                            boolean saveEnumsAsIntegers, boolean saveEnumsAsIntegersForPatching) {
         DocumentStore store = new DocumentStore(baseStore.getUrls(), baseStore.getDatabase());
         store.getConventions().setSessionPatchBehavior(behavior);
+        store.getConventions().setSaveEnumsAsIntegers(saveEnumsAsIntegers);
         store.getConventions().setSaveEnumsAsIntegersForPatching(saveEnumsAsIntegersForPatching);
         store.initialize();
         return store;
@@ -162,10 +238,16 @@ public class RavenDB_22084Test extends RemoteTestBase {
         }
     }
 
-    private static JsonNode getRawJson(IDocumentStore store, String id) {
+    private static ObjectNode getRawDocument(IDocumentStore store, String id) {
         GetDocumentsCommand command = new GetDocumentsCommand(store.getConventions(), id, null, false);
         store.getRequestExecutor().execute(command);
-        return command.getResult().getResults().get(0);
+        ObjectNode document = (ObjectNode) command.getResult().getResults().get(0);
+        document.remove("@metadata");
+        return document;
+    }
+
+    private static String getRawJson(IDocumentStore store, String id) {
+        return getRawDocument(store, id).toString();
     }
 
     public enum Parts {
@@ -185,7 +267,7 @@ public class RavenDB_22084Test extends RemoteTestBase {
 
         public static Machine create() {
             Machine machine = new Machine();
-            machine.checks = new HashMap<>();
+            machine.checks = new EnumMap<>(Parts.class);
             machine.checks.put(Parts.ENGINE, Status.GOOD);
             machine.checks.put(Parts.GEARS, Status.GOOD);
             return machine;
@@ -203,6 +285,12 @@ public class RavenDB_22084Test extends RemoteTestBase {
     public static class Thing {
         private Status status;
 
+        public static Thing create() {
+            Thing thing = new Thing();
+            thing.status = Status.NONE;
+            return thing;
+        }
+
         public Status getStatus() {
             return status;
         }
@@ -214,6 +302,13 @@ public class RavenDB_22084Test extends RemoteTestBase {
 
     public static class Stuff {
         private List<Parts> parts;
+
+        public static Stuff create() {
+            Stuff stuff = new Stuff();
+            stuff.parts = new ArrayList<>();
+            stuff.parts.add(Parts.ENGINE);
+            return stuff;
+        }
 
         public List<Parts> getParts() {
             return parts;
