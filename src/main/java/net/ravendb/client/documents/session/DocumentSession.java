@@ -1,8 +1,6 @@
 package net.ravendb.client.documents.session;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Defaults;
 import com.google.common.base.Stopwatch;
@@ -28,7 +26,6 @@ import net.ravendb.client.documents.session.operations.*;
 import net.ravendb.client.documents.session.operations.lazy.*;
 import net.ravendb.client.documents.session.tokens.FieldsToFetchToken;
 import net.ravendb.client.documents.timeSeries.TimeSeriesOperations;
-import net.ravendb.client.exceptions.RavenException;
 import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.json.MetadataAsDictionary;
 import net.ravendb.client.primitives.Reference;
@@ -881,22 +878,10 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
         }
 
         if (getConventions().isSaveEnumsAsIntegers()) {
-            return convertEnumToJsonString((Enum<?>) value);
+            return JsonExtensions.enumToJsonNode(getConventions().getEntityMapper(), (Enum<?>) value);
         }
 
         return value;
-    }
-
-    private JsonNode convertEnumToJsonString(Enum<?> value) {
-        ObjectMapper mapper = getConventions().getEntityMapper();
-        try {
-            String json = mapper.writer()
-                    .without(SerializationFeature.WRITE_ENUMS_USING_INDEX)
-                    .writeValueAsString(value);
-            return mapper.readTree(json);
-        } catch (IOException e) {
-            throw new RavenException("Unable to serialize enum value " + value, e);
-        }
     }
 
     private Map<String, Object> convertEnumsForPatching(Map<String, Object> values) {

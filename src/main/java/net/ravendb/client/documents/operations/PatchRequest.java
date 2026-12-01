@@ -2,9 +2,16 @@ package net.ravendb.client.documents.operations;
 
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import net.ravendb.client.extensions.JsonExtensions;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -64,7 +71,38 @@ public class PatchRequest {
         generator.writeStartObject();
         generator.writeStringField("Script", script);
         generator.writeFieldName("Values");
-        entityMapper.writeValue(generator, values);
+        Object valuesToWrite = entityMapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)
+                ? convertEnumsToNames(values, entityMapper)
+                : values;
+        entityMapper.writeValue(generator, valuesToWrite);
         generator.writeEndObject();
+    }
+
+    private static Object convertEnumsToNames(Object value, ObjectMapper entityMapper) {
+        if (value instanceof Enum) {
+            return JsonExtensions.enumToJsonNode(entityMapper, (Enum<?>) value);
+        }
+
+        if (value instanceof Map) {
+            Map<Object, Object> converted = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                converted.put(entry.getKey(), convertEnumsToNames(entry.getValue(), entityMapper));
+            }
+            return converted;
+        }
+
+        if (value instanceof Object[]) {
+            value = Arrays.asList((Object[]) value);
+        }
+
+        if (value instanceof Collection) {
+            List<Object> converted = new ArrayList<>();
+            for (Object item : (Collection<?>) value) {
+                converted.add(convertEnumsToNames(item, entityMapper));
+            }
+            return converted;
+        }
+
+        return value;
     }
 }
