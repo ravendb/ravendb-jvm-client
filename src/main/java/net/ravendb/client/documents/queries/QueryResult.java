@@ -24,7 +24,7 @@ public class QueryResult extends GenericQueryResult<ArrayNode, ObjectNode> {
         queryResult.setTotalResults(getTotalResults());
         queryResult.setHighlightings(getHighlightings() != null ? new HashMap<>(getHighlightings()) : null);
         queryResult.setExplanations(getExplanations() != null ? new HashMap<>(getExplanations()) : null);
-        queryResult.setTimings(getTimings());
+        queryResult.setTimings(getTimings() != null ? getTimings().clone() : null);
         queryResult.setLastQueryTime(getLastQueryTime());
         queryResult.setDurationInMs(getDurationInMs());
         queryResult.setResultEtag(getResultEtag());
