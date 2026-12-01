@@ -2,6 +2,7 @@ package net.ravendb.client.documents.conventions;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import net.ravendb.client.Constants;
@@ -682,6 +683,8 @@ public class DocumentConventions {
 
     /**
      * Saves Enums as integers and instruct the Linq provider to query enums as integer values.
+     * When enabled, the entity mapper writes enum values as their ordinal (dictionary keys keep the enum name).
+     * Applied when the conventions are frozen (on documentStore.initialize()).
      * @param saveEnumsAsIntegers value to set
      */
     public void setSaveEnumsAsIntegers(boolean saveEnumsAsIntegers) {
@@ -1059,6 +1062,10 @@ public class DocumentConventions {
     }
 
     public void freeze() {
+        if (_saveEnumsAsIntegers && _entityMapper != null && !_entityMapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)) {
+            _entityMapper = _entityMapper.copy().enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+        }
+
         _frozen = true;
     }
 
