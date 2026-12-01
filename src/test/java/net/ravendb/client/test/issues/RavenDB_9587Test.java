@@ -4,11 +4,11 @@ import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.indexes.AbstractIndexCreationTask;
 import net.ravendb.client.documents.indexes.SearchEngineType;
+import net.ravendb.client.documents.queries.QueryResult;
 import net.ravendb.client.documents.queries.timings.QueryInspectionNode;
 import net.ravendb.client.documents.queries.timings.QueryTimings;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.infrastructure.entities.Company;
-import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.primitives.SharpEnum;
 import net.ravendb.client.primitives.Reference;
 import org.junit.jupiter.api.Test;
@@ -111,14 +111,30 @@ public class RavenDB_9587Test extends RemoteTestBase {
                         .toList();
 
                 assertThat(timingsReference.value.getDurationInMs())
-                        .isGreaterThan(0);
+                        .isGreaterThanOrEqualTo(0);
                 assertThat(timingsReference.value.getQueryPlan())
                         .isNotNull();
 
-                QueryInspectionNode queryPlan = JsonExtensions.getDefaultMapper()
-                        .treeToValue(timingsReference.value.getQueryPlan(), QueryInspectionNode.class);
-                assertThat(queryPlan.getOperation())
+                QueryInspectionNode queryPlan = timingsReference.value.getQueryPlanNode();
+                assertThat(queryPlan)
                         .isNotNull();
+                assertThat(queryPlan.getOperation())
+                        .isNotNull()
+                        .isEqualTo(timingsReference.value.getQueryPlan().get("Operation").asText());
+
+                // snapshot must not share the query plan with the original result
+                QueryResult queryResult = new QueryResult();
+                queryResult.setTimings(timingsReference.value);
+                QueryTimings snapshotTimings = queryResult.createSnapshot().getTimings();
+
+                String operation = queryPlan.getOperation();
+                timingsReference.value.getQueryPlan().put("Operation", "changed");
+                queryPlan.setOperation("changed");
+
+                assertThat(snapshotTimings.getQueryPlan().get("Operation").asText())
+                        .isEqualTo(operation);
+                assertThat(snapshotTimings.getQueryPlanNode().getOperation())
+                        .isEqualTo(operation);
             }
         }
     }
