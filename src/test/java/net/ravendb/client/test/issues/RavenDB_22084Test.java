@@ -7,16 +7,22 @@ import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.commands.GetDocumentsCommand;
 import net.ravendb.client.documents.conventions.SessionPatchBehavior;
+import net.ravendb.client.documents.operations.PatchOperation;
+import net.ravendb.client.documents.operations.PatchRequest;
 import net.ravendb.client.documents.session.IDocumentSession;
+import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 // Java enums have no underlying value, so the ordinal is written when enums are saved as integers.
 // Status (NONE, GOOD, BAD) matches the C# values; Parts does not (C# uses ENGINE = 42, GEARS = 102, BREAKS = 206).
@@ -158,6 +164,64 @@ public class RavenDB_22084Test extends RemoteTestBase {
     @EnableOnServer(thresholdVersion = "7.2")
     public void withListAdderPatch_JsonPatch() throws Exception {
         withListAdderPatch(SessionPatchBehavior.JSON_PATCH);
+    }
+
+    // not in C# RavenDB-22084: expected values follow C# TypeConverter.ToBlittableSupportedType,
+    // which writes enums inside patch values (also inside collections and maps) by name
+    @Test
+    public void patchWithEnumsInsideCollectionAndSaveEnumsAsIntegersShouldWriteNames() throws Exception {
+        patchWithEnumsInsideCollection(false);
+    }
+
+    @Test
+    public void patchWithEnumsInsideCollectionAndSaveEnumsAsIntegersAndSaveEnumsAsIntegersForPatchingShouldWriteNames() throws Exception {
+        patchWithEnumsInsideCollection(true);
+    }
+
+    @Test
+    public void patchOperationWithEnumValueAndSaveEnumsAsIntegersShouldWriteName() throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, false)) {
+            String id = storeEntity(store, Thing.create());
+
+            PatchRequest patchRequest = PatchRequest.forScript("this.status = args.status;");
+            patchRequest.setValues(Collections.singletonMap("status", Status.BAD));
+            store.operations().send(new PatchOperation(id, null, patchRequest));
+
+            assertThat(getRawJson(store, id))
+                    .isEqualTo("{\"status\":\"BAD\"}");
+        }
+    }
+
+    @Test
+    public void setEntityMapperAfterInitializeShouldThrow() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            assertThatThrownBy(() -> store.getConventions().setEntityMapper(JsonExtensions.getDefaultEntityMapper()))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    private void patchWithEnumsInsideCollection(boolean saveEnumsAsIntegersForPatching) throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             IDocumentStore store = openStore(baseStore, SessionPatchBehavior.JAVA_SCRIPT, true, saveEnumsAsIntegersForPatching)) {
+            String stuffId = storeEntity(store, Stuff.create());
+            String machineId = storeEntity(store, Machine.create());
+
+            try (IDocumentSession session = store.openSession()) {
+                session.advanced().patch(stuffId, "parts", Arrays.asList(Parts.ENGINE, Parts.GEARS));
+
+                Map<Parts, Status> checks = new EnumMap<>(Parts.class);
+                checks.put(Parts.ENGINE, Status.BAD);
+                session.advanced().patch(machineId, "checks", checks);
+
+                session.saveChanges();
+            }
+
+            assertThat(getRawJson(store, stuffId))
+                    .isEqualTo("{\"parts\":[\"ENGINE\",\"GEARS\"]}");
+            assertThat(getRawJson(store, machineId))
+                    .isEqualTo("{\"checks\":{\"ENGINE\":\"BAD\"}}");
+        }
     }
 
     private void patchOnEnumProperty(SessionPatchBehavior behavior, boolean saveEnumsAsIntegersForPatching) throws Exception {
