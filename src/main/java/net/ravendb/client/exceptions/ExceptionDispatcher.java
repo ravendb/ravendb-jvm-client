@@ -3,6 +3,7 @@ package net.ravendb.client.exceptions;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import net.ravendb.client.exceptions.database.BackupAlreadyRunningException;
 import net.ravendb.client.exceptions.documents.DocumentConflictException;
 import net.ravendb.client.exceptions.documents.compilation.IndexCompilationException;
 import net.ravendb.client.extensions.JsonExtensions;
@@ -174,6 +175,19 @@ public class ExceptionDispatcher {
                 timeoutException.setFailImmediately(failImmediately.asBoolean());
             }
         }
+
+        if (exception instanceof BackupAlreadyRunningException) {
+            BackupAlreadyRunningException backupAlreadyRunningException = (BackupAlreadyRunningException) exception;
+            JsonNode operationId = json.get("OperationId");
+            if (operationId != null && !operationId.isNull()) {
+                backupAlreadyRunningException.setOperationId(operationId.asLong());
+            }
+
+            JsonNode nodeTag = json.get("NodeTag");
+            if (nodeTag != null && !nodeTag.isNull()) {
+                backupAlreadyRunningException.setNodeTag(nodeTag.asText());
+            }
+        }
     }
 
 
@@ -249,7 +263,7 @@ public class ExceptionDispatcher {
             throw ctxConcurrencyException;
         }
 
-        ConcurrencyException concurrencyException = new ConcurrencyException(schema.getMessage());
+        ConcurrencyException concurrencyException = new ConcurrencyException(schema.getMessage(), new RavenException(schema.getError()));
         JsonNode idNode = json.get("Id");
         if (idNode != null) {
             concurrencyException.setId(idNode.asText());
