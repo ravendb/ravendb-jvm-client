@@ -3,6 +3,7 @@ package net.ravendb.client.documents.bulkInsert;
 import net.ravendb.client.documents.BulkInsertOperation;
 
 import java.io.*;
+import java.util.Date;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -23,7 +24,9 @@ public abstract class BulkInsertWriterBase implements Closeable {
 
     private boolean _isInitialWrite = true;
 
-    public OutputStream _requestBodyStream;
+    private OutputStream _requestBodyStream;
+
+    private volatile Date _lastFlushToStream;
 
     public final BulkInsertOperation.BulkInsertStreamExposerContent streamExposer;
 
@@ -38,6 +41,11 @@ public abstract class BulkInsertWriterBase implements Closeable {
         _backgroundWriteStream = new OutputStreamWriter(_backgroundMemoryBuffer);
 
         _asyncWrite = CompletableFuture.completedFuture(null);
+        updateFlushTime();
+    }
+
+    public Date getLastFlushToStream() {
+        return _lastFlushToStream;
     }
 
     public void initialize() {
@@ -81,6 +89,10 @@ public abstract class BulkInsertWriterBase implements Closeable {
         return false;
     }
 
+    private void updateFlushTime() {
+        _lastFlushToStream = new Date();
+    }
+
     protected void onCurrentWriteStreamSet(ByteArrayOutputStream baos) {
         // empty
     }
@@ -92,6 +104,7 @@ public abstract class BulkInsertWriterBase implements Closeable {
 
                 if (forceFlush) {
                     // send this chunk
+                    updateFlushTime();
                     _requestBodyStream.flush();
                 }
 

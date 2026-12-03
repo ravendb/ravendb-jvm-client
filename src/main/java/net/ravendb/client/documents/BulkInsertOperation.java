@@ -174,9 +174,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private boolean _onProgressInitialized = false;
 
     private final Timer _timer;
-    private Date _lastWriteToStream;
     private final Semaphore _streamLock;
-    private final Duration _heartbeatCheckInterval = Duration.ofSeconds(40);
+    private final Duration _heartbeatCheckInterval = Duration.ofSeconds(30);
 
     public BulkInsertOperation(String database, DocumentStore store) {
         this(database, store, null);
@@ -210,7 +209,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 entity -> _requestExecutor.getConventions().generateDocumentId(database, entity));
 
         _streamLock = new Semaphore(1);
-        _lastWriteToStream = new Date();
 
         TimerState timerState = new TimerState();
         timerState.parent = new WeakReference<>(this);
@@ -235,7 +233,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     }
 
     private void sendHeartBeat() {
-        if (new Date().getTime() - _lastWriteToStream.getTime() < _heartbeatCheckInterval.toMillis()) {
+        if (!isHeartbeatIntervalExceeded()) {
             return;
         }
 
@@ -263,7 +261,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             _writer.write("{\"Type\":\"HeartBeat\"}");
 
             flushIfNeeded(true);
-            _writer._requestBodyStream.flush();
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
@@ -279,7 +276,11 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 int minor = versionParsed.length > 1 ? Integer.parseInt(versionParsed[1]) : 0;
                 int build = versionParsed.length > 2 ? Integer.parseInt(versionParsed[2]) : 0;
 
-                if (major == 6 && build < 2) {
+                if (major == 6 && minor > 0) {
+                    return true;
+                }
+
+                if (major == 6 && minor == 0 && build < 2) {
                     return false;
                 }
 
@@ -567,6 +568,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 }
             } catch (Exception e) {
                 flushEx = e;
+            } finally {
+                _timer.close();
             }
 
             if (_operationId == -1) {
@@ -682,12 +685,12 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
 
     private void flushIfNeeded(boolean force) throws IOException, ExecutionException, InterruptedException {
-        if (new Date().getTime() - _lastWriteToStream.getTime() < _heartbeatCheckInterval.toMillis()) {
-            _lastWriteToStream = new Date();
-            force = true;
-        }
-
+        force = force || isHeartbeatIntervalExceeded();
         _writer.flushIfNeeded(force);
+    }
+
+    private boolean isHeartbeatIntervalExceeded() {
+        return new Date().getTime() - _writer.getLastFlushToStream().getTime() >= _heartbeatCheckInterval.toMillis();
     }
 
     private static class CountersBulkInsertOperation {
