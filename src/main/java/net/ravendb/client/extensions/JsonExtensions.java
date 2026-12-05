@@ -14,6 +14,7 @@ import net.ravendb.client.documents.conventions.DocumentConventions;
 import net.ravendb.client.documents.queries.IndexQuery;
 import net.ravendb.client.documents.queries.ProjectionBehavior;
 import net.ravendb.client.documents.session.EntityToJson;
+import net.ravendb.client.exceptions.RavenException;
 import net.ravendb.client.primitives.NetDateFormat;
 import net.ravendb.client.primitives.SharpAwareJacksonAnnotationIntrospector;
 import net.ravendb.client.primitives.SharpEnum;
@@ -162,6 +163,23 @@ public class JsonExtensions {
         objectMapper.registerModule(durationModule);
 
         return objectMapper;
+    }
+
+    /**
+     * Writes the enum value the way the mapper does when enums are not saved as integers (by name).
+     * @param mapper entity mapper
+     * @param value enum value
+     * @return JSON representation of the enum value
+     */
+    public static JsonNode enumToJsonNode(ObjectMapper mapper, Enum<?> value) {
+        try {
+            String json = mapper.writer()
+                    .without(SerializationFeature.WRITE_ENUMS_USING_INDEX)
+                    .writeValueAsString(value);
+            return mapper.readTree(json);
+        } catch (IOException e) {
+            throw new RavenException("Unable to serialize enum value " + value, e);
+        }
     }
 
     public static ObjectMapper getDefaultEntityMapper() {

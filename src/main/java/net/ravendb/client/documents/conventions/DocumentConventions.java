@@ -2,6 +2,7 @@ package net.ravendb.client.documents.conventions;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import net.ravendb.client.Constants;
@@ -48,6 +49,7 @@ public class DocumentConventions {
     private ClientConfiguration _originalConfiguration;
     private final Map<Class, Field> _idPropertyCache = new HashMap<>();
     private boolean _saveEnumsAsIntegers;
+    private boolean _saveEnumsAsIntegersForPatching;
     private SessionPatchBehavior _sessionPatchBehavior;
     private char _identityPartsSeparator;
     private boolean _disableTopologyUpdates;
@@ -404,6 +406,12 @@ public class DocumentConventions {
     }
 
     public void setEntityMapper(ObjectMapper entityMapper) {
+        assertNotFrozen();
+
+        if (entityMapper == null) {
+            throw new IllegalArgumentException("EntityMapper cannot be null");
+        }
+
         _entityMapper = entityMapper;
     }
 
@@ -681,11 +689,31 @@ public class DocumentConventions {
 
     /**
      * Saves Enums as integers and instruct the Linq provider to query enums as integer values.
+     * When enabled, the entity mapper writes enum values as their ordinal (dictionary keys keep the enum name).
+     * Applied when the conventions are frozen (on documentStore.initialize()) on a copy of the entity mapper,
+     * unless the mapper already has SerializationFeature.WRITE_ENUMS_USING_INDEX enabled.
      * @param saveEnumsAsIntegers value to set
      */
     public void setSaveEnumsAsIntegers(boolean saveEnumsAsIntegers) {
         assertNotFrozen();
         this._saveEnumsAsIntegers = saveEnumsAsIntegers;
+    }
+
+    /**
+     * Patches Enums as integers.
+     * @return true if enum values passed to session patch methods are sent as integers (their ordinal)
+     */
+    public boolean isSaveEnumsAsIntegersForPatching() {
+        return _saveEnumsAsIntegersForPatching;
+    }
+
+    /**
+     * Patches Enums as integers.
+     * @param saveEnumsAsIntegersForPatching if true, enum values passed to session patch methods are sent as integers (their ordinal)
+     */
+    public void setSaveEnumsAsIntegersForPatching(boolean saveEnumsAsIntegersForPatching) {
+        assertNotFrozen();
+        this._saveEnumsAsIntegersForPatching = saveEnumsAsIntegersForPatching;
     }
 
     /**
@@ -869,6 +897,7 @@ public class DocumentConventions {
         cloned._shouldIgnoreEntityChanges = _shouldIgnoreEntityChanges;
         cloned._originalConfiguration = _originalConfiguration;
         cloned._saveEnumsAsIntegers = _saveEnumsAsIntegers;
+        cloned._saveEnumsAsIntegersForPatching = _saveEnumsAsIntegersForPatching;
         cloned._sessionPatchBehavior = _sessionPatchBehavior;
         cloned._identityPartsSeparator = _identityPartsSeparator;
         cloned._disableTopologyUpdates = _disableTopologyUpdates;
@@ -1040,6 +1069,16 @@ public class DocumentConventions {
     }
 
     public void freeze() {
+        if (_saveEnumsAsIntegers && !_entityMapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)) {
+            try {
+                _entityMapper = _entityMapper.copy().enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+            } catch (IllegalStateException e) {
+                throw new IllegalStateException("Cannot apply saveEnumsAsIntegers to entity mapper of type "
+                        + _entityMapper.getClass().getName()
+                        + ". Override ObjectMapper.copy() in this type, or enable SerializationFeature.WRITE_ENUMS_USING_INDEX on the mapper before documentStore.initialize()", e);
+            }
+        }
+
         _frozen = true;
     }
 
