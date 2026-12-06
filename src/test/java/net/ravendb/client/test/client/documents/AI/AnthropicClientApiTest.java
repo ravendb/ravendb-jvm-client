@@ -24,7 +24,6 @@ import net.ravendb.client.documents.operations.AI.agents.AiConversationMessage;
 import net.ravendb.client.documents.operations.AI.agents.AiConversationMessagesResult;
 import net.ravendb.client.documents.operations.AI.agents.AiMessageRole;
 import net.ravendb.client.documents.operations.AI.agents.GetConversationMessagesOptions;
-import net.ravendb.client.documents.operations.attachments.PutAttachmentOperation;
 import net.ravendb.client.documents.operations.connectionStrings.PutConnectionStringOperation;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.exceptions.AiException;
@@ -33,8 +32,6 @@ import net.ravendb.client.infrastructure.EnableOnServer;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
-import java.io.FileNotFoundException;
-import java.io.InputStream;
 import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
@@ -84,49 +81,6 @@ public class AnthropicClientApiTest extends RemoteTestBase {
 
             assertThat(r.getStatus()).isEqualTo(AiConversationResult.Done);
             assertThat(answerOf(r)).isNotEmpty();
-        }
-    }
-
-    @Test
-    public void agent_Attachment_Image() throws Exception {
-        try (IDocumentStore store = getDocumentStore()) {
-            putConnectionString(store, defaultSettings());
-
-            String agentId = createAgent(store, "vision", "You describe images you are given.");
-
-            AiConversation chat = store.ai().conversation(agentId, "chats/", new AiConversationCreationOptions());
-            chat.setUserPrompt("What fruit is in this image? Answer with one word.");
-            try (InputStream img = getImg("banana.png")) {
-                chat.addAttachment("banana.png", img, "image/png");
-                AiAnswer<Object> r = chat.run().get();
-                assertThat(r.getStatus()).isEqualTo(AiConversationResult.Done);
-                assertThat(answerOf(r).toLowerCase()).contains("banana");
-            }
-        }
-    }
-
-    @Test
-    public void agent_CopyAttachmentFrom_Document() throws Exception {
-        try (IDocumentStore store = getDocumentStore()) {
-            putConnectionString(store, defaultSettings());
-
-            try (IDocumentSession session = store.openSession()) {
-                session.store(new EmptyDocument(), "docs/1");
-                session.saveChanges();
-            }
-            try (InputStream img = getImg("heart.png")) {
-                store.operations().send(new PutAttachmentOperation("docs/1", "heart.png", img, "image/png"));
-            }
-
-            String agentId = createAgent(store, "vision", "You describe images you are given.");
-
-            AiConversation chat = store.ai().conversation(agentId, "chats/", new AiConversationCreationOptions());
-            chat.setUserPrompt("What shape is in this image? Answer with one word.");
-            chat.copyAttachmentFrom("docs/1", "heart.png");
-            AiAnswer<Object> r = chat.run().get();
-
-            assertThat(r.getStatus()).isEqualTo(AiConversationResult.Done);
-            assertThat(answerOf(r).toLowerCase()).contains("heart");
         }
     }
 
@@ -213,10 +167,11 @@ public class AnthropicClientApiTest extends RemoteTestBase {
         }
     }
 
-    // Reasoning on a model that binds thinking blocks, with a tool call and an attachment, across two turns: both turns
-    // complete, and no thinking signature is stored on the conversation.
+    // Reasoning on a model that binds thinking blocks, with a tool call, across two turns: both turns complete, and no
+    // thinking signature is stored on the conversation. The C# test also sends an image attachment, left out here so the
+    // repository does not ship binary resources for a test that runs only with a live API key.
     @Test
-    public void agent_WithReasoning_ToolCallsAndAnAttachment_WorkAcrossTurns() throws Exception {
+    public void agent_WithReasoning_ToolCalls_WorkAcrossTurns() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putConnectionString(store, new AnthropicSettings(apiKey(), SUPPORTING_REASONING_MODEL, null, null, "medium"));
 
@@ -241,13 +196,10 @@ public class AnthropicClientApiTest extends RemoteTestBase {
 
             AiConversation chat = store.ai().conversation(agentId, "chats/",
                     new AiConversationCreationOptions().addParameter("company", "companies/1-A"));
-            chat.setUserPrompt("Which of our products would suit someone who loves gadgets? Give the exact name, and say which fruit is in the attached image.");
-            try (InputStream img = getImg("banana.png")) {
-                chat.addAttachment("banana.png", img, "image/png");
-                AiAnswer<Object> first = chat.run().get();
-                assertThat(first.getStatus()).isEqualTo(AiConversationResult.Done);
-                assertThat(answerOf(first).toLowerCase()).contains("zyxwv");
-            }
+            chat.setUserPrompt("Which of our products would suit someone who loves gadgets? Give the exact name.");
+            AiAnswer<Object> first = chat.run().get();
+            assertThat(first.getStatus()).isEqualTo(AiConversationResult.Done);
+            assertThat(answerOf(first).toLowerCase()).contains("zyxwv");
 
             chat.setUserPrompt("Repeat the exact name of that product.");
             AiAnswer<Object> second = chat.run().get();
@@ -406,25 +358,6 @@ public class AnthropicClientApiTest extends RemoteTestBase {
         }
     }
 
-    @Test
-    public void agent_Attachment_Pdf() throws Exception {
-        try (IDocumentStore store = getDocumentStore()) {
-            putConnectionString(store, defaultSettings());
-
-            String agentId = createAgent(store, "reader", "You read documents you are given.");
-
-            AiConversation chat = store.ai().conversation(agentId, "chats/", new AiConversationCreationOptions());
-            chat.setUserPrompt("Which word is written in the attached PDF? Answer with that word only.");
-            try (InputStream pdf = AnthropicClientApiTest.class.getResourceAsStream("/ai/RavenDB_24644/Hibernating.pdf")) {
-                assertThat(pdf).isNotNull();
-                chat.addAttachment("document.pdf", pdf, "application/pdf");
-                AiAnswer<Object> r = chat.run().get();
-                assertThat(r.getStatus()).isEqualTo(AiConversationResult.Done);
-                assertThat(answerOf(r).toLowerCase()).contains("hibernating");
-            }
-        }
-    }
-
     public static class Product {
         // PascalCase JSON names, so the documents match the C# test data and the agent queries (Category, Company)
         @JsonProperty("Name")
@@ -468,18 +401,6 @@ public class AnthropicClientApiTest extends RemoteTestBase {
         }
     }
 
-    // stands in for the C# anonymous empty object; a bean needs at least one property to serialize
-    public static class EmptyDocument {
-        private String name;
-
-        public String getName() {
-            return name;
-        }
-
-        public void setName(String name) {
-            this.name = name;
-        }
-    }
 
     private static String apiKey() {
         return System.getenv(ANTHROPIC_API_KEY_ENV);
@@ -516,14 +437,5 @@ public class AnthropicClientApiTest extends RemoteTestBase {
         assertThat(thrown).isInstanceOf(ExecutionException.class);
         assertThat(thrown.getCause()).isInstanceOf(AiException.class);
         return (AiException) thrown.getCause();
-    }
-
-    private static InputStream getImg(String name) throws FileNotFoundException {
-        String resourceName = "/ai/RavenDB_24648/" + name;
-        InputStream stream = AnthropicClientApiTest.class.getResourceAsStream(resourceName);
-        if (stream == null) {
-            throw new FileNotFoundException("Test resource not found: " + resourceName);
-        }
-        return stream;
     }
 }
