@@ -3,6 +3,7 @@ package net.ravendb.client.documents.operations.AI;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import net.ravendb.client.documents.operations.connectionStrings.ConnectionString;
 import net.ravendb.client.serverwide.ConnectionStringType;
+import org.apache.commons.lang3.StringUtils;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -10,7 +11,7 @@ import java.util.Objects;
 
 /**
  * Represents an AI service connection string configuration.
- * Supports multiple AI providers (OpenAI, Azure OpenAI, Ollama, Google, HuggingFace, Mistral AI, Vertex AI, Embedded).
+ * Supports multiple AI providers (OpenAI, Azure OpenAI, Ollama, Google, HuggingFace, Mistral AI, Vertex AI, Anthropic, Embedded).
  * Only one provider can be configured per connection string.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -25,6 +26,7 @@ public final class AiConnectionString extends ConnectionString {
     private HuggingFaceSettings huggingFaceSettings;
     private MistralAiSettings mistralAiSettings;
     private VertexSettings vertexSettings;
+    private AnthropicSettings anthropicSettings;
     private AiModelType modelType;
     private final ConnectionStringType type = ConnectionStringType.AI;
 
@@ -36,7 +38,8 @@ public final class AiConnectionString extends ConnectionString {
             "googleSettings",
             "huggingFaceSettings",
             "mistralAiSettings",
-            "vertexSettings"
+            "vertexSettings",
+            "anthropicSettings"
     };
 
     public List<String> validate() {
@@ -51,6 +54,7 @@ public final class AiConnectionString extends ConnectionString {
         if (huggingFaceSettings != null) allSettings.add(huggingFaceSettings);
         if (mistralAiSettings != null) allSettings.add(mistralAiSettings);
         if (vertexSettings != null) allSettings.add(vertexSettings);
+        if (anthropicSettings != null) allSettings.add(anthropicSettings);
 
         for (AbstractAiSettings setting : allSettings) {
             setting.validateFields(errors);
@@ -68,8 +72,13 @@ public final class AiConnectionString extends ConnectionString {
             if (huggingFaceSettings != null) configured.add("huggingFaceSettings");
             if (mistralAiSettings != null) configured.add("mistralAiSettings");
             if (vertexSettings != null) configured.add("vertexSettings");
+            if (anthropicSettings != null) configured.add("anthropicSettings");
 
             errors.add("Only one of the following settings can be set: " + String.join(", ", configured));
+        }
+
+        if (anthropicSettings != null && modelType == AiModelType.TextEmbeddings) {
+            errors.add("'Anthropic' does not support the 'TextEmbeddings' model type; it can only be used for 'Chat'.");
         }
 
         return errors;
@@ -82,6 +91,12 @@ public final class AiConnectionString extends ConnectionString {
     public void setIdentifier(String identifier) {
         this.identifier = identifier;
     }
+
+    /**
+     * @return Anthropic (native Claude) provider configuration. Chat model type only.
+     */
+    public AnthropicSettings getAnthropicSettings() { return anthropicSettings; }
+    public void setAnthropicSettings(AnthropicSettings anthropicSettings) { this.anthropicSettings = anthropicSettings; }
 
     public VertexSettings getVertexSettings() { return vertexSettings; }
     public void setVertexSettings(VertexSettings vertexSettings) { this.vertexSettings = vertexSettings; }
@@ -119,6 +134,7 @@ public final class AiConnectionString extends ConnectionString {
         if (huggingFaceSettings != null) return AiConnectorType.HuggingFace;
         if (mistralAiSettings != null) return AiConnectorType.MistralAi;
         if (vertexSettings != null) return AiConnectorType.Vertex;
+        if (anthropicSettings != null) return AiConnectorType.Anthropic;
         return AiConnectorType.None;
     }
 
@@ -131,6 +147,7 @@ public final class AiConnectionString extends ConnectionString {
         if (huggingFaceSettings != null) return huggingFaceSettings;
         if (mistralAiSettings != null) return mistralAiSettings;
         if (vertexSettings != null) return vertexSettings;
+        if (anthropicSettings != null) return anthropicSettings;
         return null;
     }
 
@@ -190,6 +207,9 @@ public final class AiConnectionString extends ConnectionString {
             case Vertex:
                 providerDiffs = this.vertexSettings.compare(other.getVertexSettings());
                 break;
+            case Anthropic:
+                providerDiffs = this.anthropicSettings.compare(other.getAnthropicSettings());
+                break;
             default:
                 providerDiffs = EnumSet.of(AiSettingsCompareDifferences.All);
                 break;
@@ -236,6 +256,10 @@ public final class AiConnectionString extends ConnectionString {
                 return huggingFaceSettings == null ||
                         huggingFaceSettings.getEndpoint() == null ||
                         huggingFaceSettings.getEndpoint().startsWith("https");
+            case Anthropic:
+                // Endpoint is optional for Anthropic, it will use the default endpoint if not provided, which is HTTPS
+                return StringUtils.isBlank(anthropicSettings.getEndpoint()) ||
+                        anthropicSettings.getEndpoint().startsWith("https");
             case Embedded:
             case Google:
             case Vertex:

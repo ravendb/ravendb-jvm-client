@@ -45,7 +45,7 @@ public abstract class OpenAiBaseSettings extends AbstractAiSettings implements I
      * Enables sending a {@code prompt_cache_key} field in chat completion requests,
      * allowing providers that support it to cache and reuse prompt prefixes across
      * requests with the same key.
-     * When {@code null}, the server applies a provider-specific default.
+     * When {@code null}, the key is sent for AI agents and for GenAI tasks with query tools, and never for Google.
      */
     private Boolean enablePromptCache;
 
