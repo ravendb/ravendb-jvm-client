@@ -67,6 +67,18 @@ public class AnthropicSettingsTest {
     }
 
     @Test
+    public void serializationSkipsBlankOptionalStrings() {
+        AnthropicSettings settings = new AnthropicSettings("k", "m", "", null, " ");
+        settings.setApiVersion("\t");
+
+        ObjectNode json = MAPPER.valueToTree(settings);
+
+        for (String optional : Arrays.asList("Endpoint", "ReasoningEffort", "ApiVersion")) {
+            assertThat(json.has(optional)).as(optional).isFalse();
+        }
+    }
+
+    @Test
     public void compareReportsTheKindOfChange() {
         AnthropicSettings settings = new AnthropicSettings("k", "m", null, 100, "high");
 

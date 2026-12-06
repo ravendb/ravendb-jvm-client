@@ -21,4 +21,21 @@ public class ExceptionDispatcherTest {
                 .isInstanceOf(AiException.class);
         assertThat(exception.getMessage()).contains("The field 'Name1' is not indexed in 'Customers/ByName'");
     }
+
+    @Test
+    public void rateLimitExceptionIsDispatchedWithAZeroRetryAfter() {
+        ExceptionDispatcher.ExceptionSchema schema = new ExceptionDispatcher.ExceptionSchema();
+        schema.setUrl("http://127.0.0.1:8080/databases/db1/ai/agent");
+        schema.setType("Raven.Client.Exceptions.RateLimitException");
+        schema.setMessage("Rate limit reached");
+        schema.setError("Raven.Client.Exceptions.RateLimitException: Rate limit reached");
+
+        RavenException exception = ExceptionDispatcher.get(schema, 429);
+
+        assertThat(exception)
+                .isExactlyInstanceOf(RateLimitException.class)
+                .isInstanceOf(TooManyRequestsException.class);
+        // like the C# TimeSpan default, the server does not send RetryAfter
+        assertThat(((RateLimitException) exception).getRetryAfter()).isEqualTo(java.time.Duration.ZERO);
+    }
 }

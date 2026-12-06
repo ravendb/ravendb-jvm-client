@@ -13,6 +13,7 @@ import net.ravendb.client.documents.operations.etl.queue.QueueConnectionString;
 import net.ravendb.client.documents.operations.etl.queue.RabbitMqConnectionSettings;
 import net.ravendb.client.documents.operations.etl.sql.SqlConnectionString;
 import net.ravendb.client.exceptions.BadRequestException;
+import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import net.ravendb.client.serverwide.ConnectionStringType;
 import net.ravendb.client.documents.operations.etl.RavenConnectionString;
@@ -380,6 +381,19 @@ public class ConnectionStringsTest extends RemoteTestBase {
 
         assertThat(errors).isNotEmpty();
         assertThat(errors.get(0)).contains("At least one of the following settings must be set");
+    }
+
+    @Test
+    public void kafkaConnectionOptionsAreCaseInsensitive() throws Exception {
+        KafkaConnectionSettings settings = JsonExtensions.getDefaultMapper().readValue(
+                "{\"BootstrapServers\":\"localhost:9092\",\"ConnectionOptions\":{\"Security.Protocol\":\"SSL\"}}",
+                KafkaConnectionSettings.class);
+
+        assertThat(settings.getConnectionOptions()).containsEntry("security.protocol", "SSL");
+        assertThat(settings.getConnectionOptions().get("SECURITY.PROTOCOL")).isEqualTo("SSL");
+
+        settings.setConnectionOptions(null);
+        assertThat(settings.getConnectionOptions()).isNull();
     }
 
     @EnableOnServer(thresholdVersion = "7.2.8")

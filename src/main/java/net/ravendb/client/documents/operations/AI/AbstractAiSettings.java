@@ -24,8 +24,6 @@ public abstract class AbstractAiSettings {
 
     /**
      * Validates provider-specific fields, adding messages to the supplied error list.
-     * Overrides must call {@code super.validateFields(errors)}.
-     *
      * @param errors List to collect validation error messages.
      */
     public void validateFields(List<String> errors) {

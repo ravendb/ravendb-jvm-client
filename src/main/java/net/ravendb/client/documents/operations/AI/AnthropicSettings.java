@@ -37,7 +37,7 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
     /**
      * The API endpoint. Optional - defaults to {@code https://api.anthropic.com/v1/}.
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String endpoint;
 
     /**
@@ -54,7 +54,7 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
      * all of them, and a model without effort support rejects the request. The value is trimmed and sent in lowercase
      * without further validation, so a new provider value can be used without waiting for a RavenDB release.
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String reasoningEffort;
 
     /**
@@ -70,7 +70,7 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
     /**
      * The Anthropic API version, sent as the {@code anthropic-version} header. Optional - the server defaults to {@code 2023-06-01}.
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String apiVersion;
 
     public AnthropicSettings() {
@@ -212,5 +212,20 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
         }
 
         return diff;
+    }
+
+    /**
+     * Leaves out null, empty and whitespace-only strings, like the C# ToJson (string.IsNullOrWhiteSpace).
+     */
+    private static final class BlankStringFilter {
+        @Override
+        public boolean equals(Object value) {
+            return value == null || (value instanceof String && StringUtils.isBlank((String) value));
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
     }
 }

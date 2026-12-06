@@ -7,7 +7,7 @@ import java.time.Duration;
  */
 public final class RateLimitException extends TooManyRequestsException {
 
-    private Duration retryAfter;
+    private Duration retryAfter = Duration.ZERO;
 
     public RateLimitException(String message) {
         super(message);
