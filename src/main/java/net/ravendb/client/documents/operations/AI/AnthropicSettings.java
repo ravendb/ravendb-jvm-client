@@ -2,6 +2,7 @@ package net.ravendb.client.documents.operations.AI;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.URI;
@@ -36,11 +37,13 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
     /**
      * The API endpoint. Optional - defaults to {@code https://api.anthropic.com/v1/}.
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String endpoint;
 
     /**
      * The output-token cap per request (required by the Messages API); when null, the server applies its default (16000).
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer maxOutputTokens;
 
     /**
@@ -51,6 +54,7 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
      * all of them, and a model without effort support rejects the request. The value is trimmed and sent in lowercase
      * without further validation, so a new provider value can be used without waiting for a RavenDB release.
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String reasoningEffort;
 
     /**
@@ -60,11 +64,13 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
      * document once, so caching would only add the write cost.
      * When {@code null}, caching is enabled for AI agents and for GenAI tasks with query tools, and disabled for other GenAI tasks.
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean enablePromptCache;
 
     /**
      * The Anthropic API version, sent as the {@code anthropic-version} header. Optional - the server defaults to {@code 2023-06-01}.
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String apiVersion;
 
     public AnthropicSettings() {

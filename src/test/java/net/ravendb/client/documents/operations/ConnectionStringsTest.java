@@ -12,6 +12,7 @@ import net.ravendb.client.documents.operations.etl.queue.QueueBrokerType;
 import net.ravendb.client.documents.operations.etl.queue.QueueConnectionString;
 import net.ravendb.client.documents.operations.etl.queue.RabbitMqConnectionSettings;
 import net.ravendb.client.documents.operations.etl.sql.SqlConnectionString;
+import net.ravendb.client.exceptions.BadRequestException;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import net.ravendb.client.serverwide.ConnectionStringType;
 import net.ravendb.client.documents.operations.etl.RavenConnectionString;
@@ -23,6 +24,7 @@ import java.util.EnumSet;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class ConnectionStringsTest extends RemoteTestBase {
 
@@ -378,6 +380,24 @@ public class ConnectionStringsTest extends RemoteTestBase {
 
         assertThat(errors).isNotEmpty();
         assertThat(errors.get(0)).contains("At least one of the following settings must be set");
+    }
+
+    @EnableOnServer(thresholdVersion = "7.2.8")
+    @Test
+    public void putAiConnectionString_WithoutProviderSettings_ShouldThrow() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            AiConnectionString connectionString = new AiConnectionString();
+            connectionString.setName("no-provider");
+            connectionString.setIdentifier("no-provider");
+            connectionString.setModelType(AiModelType.Chat);
+
+            assertThatThrownBy(() -> store.maintenance().send(new PutConnectionStringOperation<>(connectionString)))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageContaining("At least one of the following settings must be set")
+                    // every provider settings property has to be listed in the error
+                    .hasMessageContainingAll("OpenAiSettings", "AzureOpenAiSettings", "OllamaSettings", "EmbeddedSettings",
+                            "GoogleSettings", "HuggingFaceSettings", "MistralAiSettings", "VertexSettings", "AnthropicSettings");
+        }
     }
 
     @EnableOnServer(thresholdVersion = "7.1")
