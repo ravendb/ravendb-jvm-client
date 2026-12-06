@@ -183,6 +183,7 @@ public class DocumentConventions {
 
     public DocumentConventions() {
         _readBalanceBehavior = ReadBalanceBehavior.NONE;
+        _loadBalanceBehavior = LoadBalanceBehavior.NONE;
         _findIdentityProperty = q -> q.getName().equals("id");
         _identityPartsSeparator = '/';
         _findIdentityPropertyNameFromCollectionName = entityName -> "Id";

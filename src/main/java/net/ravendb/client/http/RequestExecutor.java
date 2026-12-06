@@ -352,6 +352,16 @@ public class RequestExecutor implements CleanCloseable {
                 }
 
                 conventions.updateFrom(result.getConfiguration());
+
+                NodeSelector nodeSelector = _nodeSelector;
+                if (nodeSelector != null) {
+                    if (conventions.getReadBalanceBehavior() == ReadBalanceBehavior.FASTEST_NODE) {
+                        nodeSelector.scheduleSpeedTest();
+                    } else {
+                        nodeSelector.disableFastestNodeReadBalance();
+                    }
+                }
+
                 clientConfigurationEtag = result.getEtag();
             } finally {
                 _disableClientConfigurationUpdates = oldDisableClientConfigurationUpdates;
@@ -422,6 +432,8 @@ public class RequestExecutor implements CleanCloseable {
                 if (!_disposed) {
                     throw e;
                 }
+
+                return false;
             } finally {
                 _updateDatabaseTopologySemaphore.release();
             }
@@ -634,6 +646,27 @@ public class RequestExecutor implements CleanCloseable {
         });
     }
 
+    private void setupNodeSelectorOnFailure(String[] initialUrls) {
+        Topology topology = new Topology();
+        topology.setEtag(topologyEtag);
+
+        List<ServerNode> topologyNodes = getTopologyNodes();
+        if (topologyNodes == null) {
+            topologyNodes = Arrays.stream(initialUrls)
+                    .map(url -> {
+                        ServerNode serverNode = new ServerNode();
+                        serverNode.setUrl(url);
+                        serverNode.setDatabase(_databaseName);
+                        serverNode.setClusterTag("!");
+                        return serverNode;
+                    }).collect(Collectors.toList());
+        }
+
+        topology.setNodes(topologyNodes);
+
+        _nodeSelector = new NodeSelector(topology, _executorService);
+    }
+
     protected CompletableFuture<Void> firstTopologyUpdate(String[] inputUrls) {
         return firstTopologyUpdate(inputUrls, null);
     }
@@ -660,6 +693,11 @@ public class RequestExecutor implements CleanCloseable {
 
                     updateTopologyAsync(updateParameters).get();
 
+                    if (_disposed && _nodeSelector == null) {
+                        // we are disposing, need to prevent NPE in case NodeSelector will be used
+                        setupNodeSelectorOnFailure(initialUrls);
+                    }
+
                     initializeUpdateTopologyTimer();
 
                     _topologyTakenFromNode = serverNode;
@@ -684,24 +722,7 @@ public class RequestExecutor implements CleanCloseable {
                 }
             }
 
-            Topology topology = new Topology();
-            topology.setEtag(topologyEtag);
-
-            List<ServerNode> topologyNodes = getTopologyNodes();
-            if (topologyNodes == null) {
-                topologyNodes = Arrays.stream(initialUrls)
-                        .map(url -> {
-                            ServerNode serverNode = new ServerNode();
-                            serverNode.setUrl(url);
-                            serverNode.setDatabase(_databaseName);
-                            serverNode.setClusterTag("!");
-                            return serverNode;
-                        }).collect(Collectors.toList());
-            }
-
-            topology.setNodes(topologyNodes);
-
-            _nodeSelector = new NodeSelector(topology, _executorService);
+            setupNodeSelectorOnFailure(initialUrls);
 
             if (initialUrls != null && initialUrls.length > 0) {
                 initializeUpdateTopologyTimer();
@@ -791,15 +812,12 @@ public class RequestExecutor implements CleanCloseable {
             requestRef.value = request;
         }
 
-        //noinspection SimplifiableConditionalExpression
-        boolean noCaching = sessionInfo != null ? sessionInfo.isNoCaching() : false;
-
         Reference<String> cachedChangeVectorRef = new Reference<>();
         Reference<String> cachedValue = new Reference<>();
 
         String url = getRequestUri(request);
 
-        try (HttpCache.ReleaseCacheItem cachedItem = getFromCache(command, !noCaching, url, cachedChangeVectorRef, cachedValue)) {
+        try (HttpCache.ReleaseCacheItem cachedItem = getFromCache(command, sessionInfo, url, cachedChangeVectorRef, cachedValue)) {
             if (cachedChangeVectorRef.value != null) {
                 if (tryGetFromCache(command, cachedItem, cachedValue.value)) {
                     return;
@@ -1192,8 +1210,12 @@ public class RequestExecutor implements CleanCloseable {
         }
     }
 
-    private <TResult> HttpCache.ReleaseCacheItem getFromCache(RavenCommand<TResult> command, boolean useCache, String url, Reference<String> cachedChangeVector, Reference<String> cachedValue) {
-        if (useCache && command.canCache() && command.canReadFromCache && command.isReadRequest() && command.getResponseType() == RavenCommandResponseType.OBJECT) {
+    private <TResult> HttpCache.ReleaseCacheItem getFromCache(RavenCommand<TResult> command, SessionInfo sessionInfo, String url, Reference<String> cachedChangeVector, Reference<String> cachedValue) {
+        if (sessionInfo != null && sessionInfo.isNoCaching()) {
+            command.canCache = false;
+        }
+
+        if (command.canCache() && command.canReadFromCache && command.isReadRequest() && command.getResponseType() == RavenCommandResponseType.OBJECT) {
             return cache.get(url, cachedChangeVector, cachedValue);
         }
 
@@ -1762,6 +1784,11 @@ public class RequestExecutor implements CleanCloseable {
         if (_updateTopologyTimer != null) {
             _updateTopologyTimer.close();
         }
+
+        NodeSelector nodeSelector = _nodeSelector;
+        if (nodeSelector != null) {
+            nodeSelector.close();
+        }
         
         disposeAllFailedNodesTimers();
     }
@@ -1923,7 +1950,8 @@ public class RequestExecutor implements CleanCloseable {
         if (_nodeSelector == null) {
             Topology topology = new Topology();
 
-            topology.setNodes(new ArrayList<>(getTopologyNodes()));
+            List<ServerNode> topologyNodes = getTopologyNodes();
+            topology.setNodes(topologyNodes == null ? new ArrayList<>() : new ArrayList<>(topologyNodes));
             topology.setEtag(topologyEtag);
 
             _nodeSelector = new NodeSelector(topology, _executorService);
