@@ -59,6 +59,8 @@ public final class MistralAiSettings extends AbstractAiSettings {
 
     @Override
     public void validateFields(List<String> errors) {
+        super.validateFields(errors);
+
         if (StringUtils.isBlank(model)) {
             errors.add("Value of 'model' field cannot be empty.");
         }

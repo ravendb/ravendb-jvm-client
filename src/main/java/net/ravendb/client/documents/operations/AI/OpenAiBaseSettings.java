@@ -121,6 +121,8 @@ public abstract class OpenAiBaseSettings extends AbstractAiSettings implements I
 
     @Override
     public void validateFields(List<String> errors) {
+        super.validateFields(errors);
+
         if (StringUtils.isBlank(apiKey)) {
             errors.add("Value of 'apiKey' field cannot be empty.");
         }
