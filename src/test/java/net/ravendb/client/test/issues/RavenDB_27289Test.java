@@ -44,7 +44,6 @@ public class RavenDB_27289Test extends RemoteTestBase {
             // the refusal happens before the provider is contacted, so nothing has to answer at that address
             AiConnectionString connectionString = new AiConnectionString();
             connectionString.setName("fake-connection");
-            connectionString.setIdentifier("fake-connection");
             connectionString.setModelType(AiModelType.Chat);
             connectionString.setOpenAiSettings(new OpenAiSettings("fake-key", "http://localhost:1/", "fake-model"));
             store.maintenance().send(new PutConnectionStringOperation<>(connectionString));
@@ -58,7 +57,7 @@ public class RavenDB_27289Test extends RemoteTestBase {
             Throwable thrown = unwrap(() -> chat.run().get());
 
             assertThat(thrown)
-                    .isInstanceOf(UnsupportedAiQueryParameterException.class)
+                    .isExactlyInstanceOf(UnsupportedAiQueryParameterException.class)
                     .hasMessageContaining("$TelegramUsername");
         }
     }
@@ -70,7 +69,7 @@ public class RavenDB_27289Test extends RemoteTestBase {
             AiAgentConfiguration agent = createAgent(OPTIONAL_SCOPING_PARAMETER, null);
 
             assertThatThrownBy(() -> store.maintenance().send(new AddOrUpdateAiAgentOperation(agent, new OutputSchema())))
-                    .isInstanceOf(AiAgentParameterCollisionException.class)
+                    .isExactlyInstanceOf(AiAgentParameterCollisionException.class)
                     .hasMessageContaining("TelegramUsername");
         }
     }
@@ -167,6 +166,16 @@ public class RavenDB_27289Test extends RemoteTestBase {
 
         public void setAnswer(String answer) {
             this.answer = answer;
+        }
+
+        private boolean relevant = true;
+
+        public boolean isRelevant() {
+            return relevant;
+        }
+
+        public void setRelevant(boolean relevant) {
+            this.relevant = relevant;
         }
     }
 }
