@@ -14,6 +14,10 @@ import org.apache.hc.core5.http.HttpStatus;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 public class ExceptionDispatcher {
 
@@ -133,6 +137,58 @@ public class ExceptionDispatcher {
         }
     }
 
+    // .NET HttpStatusCode names that do not match the Apache HttpStatus constant of the same code
+    private static final Map<String, Integer> DOTNET_STATUS_NAMES_WITHOUT_APACHE_CONSTANT;
+
+    static {
+        Map<String, Integer> names = new HashMap<>();
+        names.put("Ambiguous", 300);
+        names.put("Moved", 301);
+        names.put("Found", 302);
+        names.put("Redirect", 302);
+        names.put("RedirectMethod", 303);
+        names.put("Unused", 306);
+        names.put("RedirectKeepVerb", 307);
+        names.put("RequestEntityTooLarge", 413);
+        DOTNET_STATUS_NAMES_WITHOUT_APACHE_CONSTANT = Collections.unmodifiableMap(names);
+    }
+
+    /**
+     * Parses a C# HttpStatusCode as the server writes it, like Enum.TryParse: a number when the code has no .NET name
+     * ("529"), otherwise the .NET name ("TooManyRequests"), resolved through the Apache HttpStatus constant of the same
+     * name in upper snake case (SC_TOO_MANY_REQUESTS).
+     *
+     * @return the status code, or null when the value cannot be parsed
+     */
+    static Integer parseHttpStatusCode(String value) {
+        if (value.matches("\\d+")) {
+            try {
+                return Integer.parseInt(value);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        if (!value.matches("[A-Za-z]+")) {
+            return null;
+        }
+
+        Integer statusCode = DOTNET_STATUS_NAMES_WITHOUT_APACHE_CONSTANT.get(value);
+        if (statusCode != null) {
+            return statusCode;
+        }
+
+        String constantName = "SC_" + value
+                .replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+                .replaceAll("([A-Z])([A-Z][a-z])", "$1_$2")
+                .toUpperCase(Locale.ROOT);
+        try {
+            return HttpStatus.class.getField(constantName).getInt(null);
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            return null;
+        }
+    }
+
     private static void fillException(Exception exception, ObjectNode json) {
         if (exception instanceof RateLimitException) {
             // the status code stays 429; the server writes RetryAfter as a TimeSpan string
@@ -146,14 +202,13 @@ public class ExceptionDispatcher {
                 }
             }
         } else if (exception instanceof UnsuccessfulAiRequestException){
-            // the server writes StatusCode as an HttpStatusCode enum, usually by name ("TooManyRequests"); only a
-            // numeric value maps to an int here, otherwise the status code set by the exception's constructor is kept
             UnsuccessfulAiRequestException unsuccessfulAiRequestException = (UnsuccessfulAiRequestException) exception;
             JsonNode statusCodeNode = json.get("StatusCode");
-            if (statusCodeNode != null && statusCodeNode.isNumber()) {
-                unsuccessfulAiRequestException.setStatusCode(statusCodeNode.asInt());
-            } else if (statusCodeNode != null && statusCodeNode.isTextual() && statusCodeNode.asText().matches("\\d+")) {
-                unsuccessfulAiRequestException.setStatusCode(Integer.parseInt(statusCodeNode.asText()));
+            if (statusCodeNode != null && statusCodeNode.isTextual()) {
+                Integer statusCode = parseHttpStatusCode(statusCodeNode.asText());
+                if (statusCode != null) {
+                    unsuccessfulAiRequestException.setStatusCode(statusCode);
+                }
             }
         }
 
