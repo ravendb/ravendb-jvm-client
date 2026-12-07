@@ -7,6 +7,7 @@ import net.ravendb.client.exceptions.documents.DocumentConflictException;
 import net.ravendb.client.exceptions.documents.compilation.IndexCompilationException;
 import net.ravendb.client.extensions.JsonExtensions;
 import net.ravendb.client.http.RequestExecutor;
+import net.ravendb.client.util.TimeUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpStatus;
@@ -133,11 +134,26 @@ public class ExceptionDispatcher {
     }
 
     private static void fillException(Exception exception, ObjectNode json) {
-        if (exception instanceof UnsuccessfulAiRequestException){
+        if (exception instanceof RateLimitException) {
+            // the status code stays 429; the server writes RetryAfter as a TimeSpan string
+            RateLimitException rateLimitException = (RateLimitException) exception;
+            JsonNode retryAfterNode = json.get("RetryAfter");
+            if (retryAfterNode != null && retryAfterNode.isTextual()) {
+                try {
+                    rateLimitException.setRetryAfter(TimeUtils.timeSpanToDuration(retryAfterNode.asText()));
+                } catch (RuntimeException ignored) {
+                    // like TimeSpan.TryParse: keep the default when the value cannot be parsed
+                }
+            }
+        } else if (exception instanceof UnsuccessfulAiRequestException){
+            // the server writes StatusCode as an HttpStatusCode enum, usually by name ("TooManyRequests"); only a
+            // numeric value maps to an int here, otherwise the status code set by the exception's constructor is kept
             UnsuccessfulAiRequestException unsuccessfulAiRequestException = (UnsuccessfulAiRequestException) exception;
             JsonNode statusCodeNode = json.get("StatusCode");
-            if (statusCodeNode != null && !statusCodeNode.isNull()) {
+            if (statusCodeNode != null && statusCodeNode.isNumber()) {
                 unsuccessfulAiRequestException.setStatusCode(statusCodeNode.asInt());
+            } else if (statusCodeNode != null && statusCodeNode.isTextual() && statusCodeNode.asText().matches("\\d+")) {
+                unsuccessfulAiRequestException.setStatusCode(Integer.parseInt(statusCodeNode.asText()));
             }
         }
 
