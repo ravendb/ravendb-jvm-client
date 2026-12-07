@@ -1,5 +1,8 @@
 package net.ravendb.client.documents.attachments;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import org.apache.commons.collections4.map.ListOrderedMap;
+
 import java.util.*;
 
 /**
@@ -12,8 +15,7 @@ public final class RemoteAttachmentsConfiguration {
     /**
      * Dictionary of remote attachment destinations, keyed by destination name (case‑insensitive).
      */
-    private Map<String, RemoteAttachmentsDestinationConfiguration> destinations =
-            new TreeMap<>(KEY_COMPARER);
+    private Map<String, RemoteAttachmentsDestinationConfiguration> destinations = new CaseInsensitiveDestinations();
 
     /**
      * Frequency (in seconds) at which the remote attachments process checks for new items to upload.
@@ -39,8 +41,20 @@ public final class RemoteAttachmentsConfiguration {
         return destinations;
     }
 
+    // like the C# JsonDeserializationStringDictionary attribute, only a map read from JSON is made case-insensitive;
+    // a map set in code is kept as given, so assertConfiguration can still reject keys that differ only by case
+    @JsonDeserialize(as = CaseInsensitiveDestinations.class)
     public void setDestinations(Map<String, RemoteAttachmentsDestinationConfiguration> destinations) {
         this.destinations = destinations;
+    }
+
+    /**
+     * A case-insensitive map that keeps insertion order, like a C# Dictionary with an OrdinalIgnoreCase comparer.
+     */
+    static final class CaseInsensitiveDestinations extends ListOrderedMap<String, RemoteAttachmentsDestinationConfiguration> {
+        CaseInsensitiveDestinations() {
+            super(new TreeMap<>(KEY_COMPARER));
+        }
     }
 
     public Long getCheckFrequencyInSec() {
