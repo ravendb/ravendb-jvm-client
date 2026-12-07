@@ -1,8 +1,6 @@
 package net.ravendb.client.documents.operations.AI;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.URI;
@@ -13,7 +11,6 @@ import java.util.Objects;
 /**
  * Settings for Anthropic's native Claude API (the Messages API). Chat model type only.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public final class AnthropicSettings extends AbstractAiSettings implements IAiSettings {
 
     /**
@@ -37,13 +34,11 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
     /**
      * The API endpoint. Optional - defaults to {@code https://api.anthropic.com/v1/}.
      */
-    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String endpoint;
 
     /**
      * The output-token cap per request (required by the Messages API); when null, the server applies its default (16000).
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer maxOutputTokens;
 
     /**
@@ -54,7 +49,6 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
      * all of them, and a model without effort support rejects the request. The value is trimmed and sent in lowercase
      * without further validation, so a new provider value can be used without waiting for a RavenDB release.
      */
-    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String reasoningEffort;
 
     /**
@@ -64,13 +58,11 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
      * document once, so caching would only add the write cost.
      * When {@code null}, caching is enabled for AI agents and for GenAI tasks with query tools, and disabled for other GenAI tasks.
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean enablePromptCache;
 
     /**
      * The Anthropic API version, sent as the {@code anthropic-version} header. Optional - the server defaults to {@code 2023-06-01}.
      */
-    @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = BlankStringFilter.class)
     private String apiVersion;
 
     public AnthropicSettings() {
@@ -212,20 +204,5 @@ public final class AnthropicSettings extends AbstractAiSettings implements IAiSe
         }
 
         return diff;
-    }
-
-    /**
-     * Leaves out null, empty and whitespace-only strings, like the C# ToJson (string.IsNullOrWhiteSpace).
-     */
-    private static final class BlankStringFilter {
-        @Override
-        public boolean equals(Object value) {
-            return value == null || (value instanceof String && StringUtils.isBlank((String) value));
-        }
-
-        @Override
-        public int hashCode() {
-            return 0;
-        }
     }
 }

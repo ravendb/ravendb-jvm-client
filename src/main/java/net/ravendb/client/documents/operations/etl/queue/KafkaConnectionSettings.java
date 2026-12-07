@@ -1,5 +1,7 @@
 package net.ravendb.client.documents.operations.etl.queue;
 
+import com.fasterxml.jackson.annotation.JsonMerge;
+
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -7,7 +9,7 @@ public class KafkaConnectionSettings {
 
     private String bootstrapServers;
 
-    private Map<String, String> connectionOptions;
+    private Map<String, String> connectionOptions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     private boolean useRavenCertificate;
 
@@ -23,20 +25,9 @@ public class KafkaConnectionSettings {
         return connectionOptions;
     }
 
-    /**
-     * Sets the Kafka client options. Keys are case-insensitive: the map is copied into a case-insensitive map.
-     *
-     * @param connectionOptions Kafka client options
-     */
+    @JsonMerge
     public void setConnectionOptions(Map<String, String> connectionOptions) {
-        if (connectionOptions == null) {
-            this.connectionOptions = null;
-            return;
-        }
-
-        Map<String, String> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        map.putAll(connectionOptions);
-        this.connectionOptions = map;
+        this.connectionOptions = connectionOptions;
     }
 
     public boolean isUseRavenCertificate() {

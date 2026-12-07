@@ -50,7 +50,9 @@ public class AnthropicSettingsTest {
 
         assertThat(before.compare(after)).doesNotContain(AiSettingsCompareDifferences.None);
         assertThat(MAPPER.valueToTree(after).get("ApiVersion").asText()).isEqualTo("2099-01-01");
-        assertThat(MAPPER.<ObjectNode>valueToTree(before).has("ApiVersion")).isFalse();
+        // C# checks AnthropicSettings.ToJson(), which leaves the property out; the Java client has no ToJson and sends
+        // the settings through the conventions serializer, which writes it as null, as the C# client does over the wire
+        assertThat(MAPPER.<ObjectNode>valueToTree(before).get("ApiVersion").isNull()).isTrue();
     }
 
     @Test

@@ -137,7 +137,6 @@ public class ExceptionDispatcher {
         }
     }
 
-    // .NET HttpStatusCode names that do not match the Apache HttpStatus constant of the same code
     private static final Map<String, Integer> DOTNET_STATUS_NAMES_WITHOUT_APACHE_CONSTANT;
 
     static {
@@ -191,14 +190,12 @@ public class ExceptionDispatcher {
 
     private static void fillException(Exception exception, ObjectNode json) {
         if (exception instanceof RateLimitException) {
-            // the status code stays 429; the server writes RetryAfter as a TimeSpan string
             RateLimitException rateLimitException = (RateLimitException) exception;
             JsonNode retryAfterNode = json.get("RetryAfter");
             if (retryAfterNode != null && retryAfterNode.isTextual()) {
                 try {
                     rateLimitException.setRetryAfter(TimeUtils.timeSpanToDuration(retryAfterNode.asText()));
                 } catch (RuntimeException ignored) {
-                    // like TimeSpan.TryParse: keep the default when the value cannot be parsed
                 }
             }
         } else if (exception instanceof UnsuccessfulAiRequestException){
