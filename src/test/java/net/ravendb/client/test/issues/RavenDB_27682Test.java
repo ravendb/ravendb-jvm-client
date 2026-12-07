@@ -25,12 +25,13 @@ public class RavenDB_27682Test extends RemoteTestBase {
 
             AiConnectionString connectionString = new AiConnectionString();
             connectionString.setName("invalid connection");
+            // what the internal C# GenerateIdentifier() makes of the name
             connectionString.setIdentifier("invalid-connection");
             connectionString.setModelType(AiModelType.TextEmbeddings);
             connectionString.setEmbeddedSettings(embeddedSettings);
 
             assertThatThrownBy(() -> store.maintenance().send(new PutConnectionStringOperation<>(connectionString)))
-                    .isInstanceOf(BadRequestException.class)
+                    .isExactlyInstanceOf(BadRequestException.class)
                     .hasMessageContaining("Value of `EmbeddingsMaxConcurrentBatches` field must be a positive number.");
         }
     }
