@@ -42,6 +42,7 @@ jobs:
       with:
         java-version: ${{ matrix.java-version }}
         distribution: "zulu"
+        cache: maven
 
     - name: Download RavenDB Server
       run: |

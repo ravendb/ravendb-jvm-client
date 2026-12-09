@@ -8,14 +8,14 @@
 <dependency>
   <groupId>net.ravendb</groupId>
   <artifactId>ravendb</artifactId>
-  <version>7.2.7</version>
+  <version>7.2.11</version>
 </dependency>
 ```
 
 
 ### Gradle
 ```
-implementation 'net.ravendb:ravendb:7.2.7'
+implementation 'net.ravendb:ravendb:7.2.11'
 ```
 
 ## Documentation
