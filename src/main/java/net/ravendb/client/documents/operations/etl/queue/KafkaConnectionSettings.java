@@ -1,15 +1,15 @@
 package net.ravendb.client.documents.operations.etl.queue;
 
-import com.fasterxml.jackson.annotation.JsonMerge;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import net.ravendb.client.extensions.JsonExtensions;
 
 import java.util.Map;
-import java.util.TreeMap;
 
 public class KafkaConnectionSettings {
 
     private String bootstrapServers;
 
-    private Map<String, String> connectionOptions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private Map<String, String> connectionOptions;
 
     private boolean useRavenCertificate;
 
@@ -25,7 +25,7 @@ public class KafkaConnectionSettings {
         return connectionOptions;
     }
 
-    @JsonMerge
+    @JsonDeserialize(using = JsonExtensions.CaseInsensitiveStringMapDeserializer.class)
     public void setConnectionOptions(Map<String, String> connectionOptions) {
         this.connectionOptions = connectionOptions;
     }
