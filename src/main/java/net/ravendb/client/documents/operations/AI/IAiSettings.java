@@ -31,7 +31,9 @@ public interface IAiSettings {
      *
      * @return true/false when set explicitly, or null to apply the provider default.
      */
-    Boolean getEnablePromptCache();
+    default Boolean getEnablePromptCache() {
+        return null;
+    }
 
     /**
      * Returns the base endpoint URI, ensuring it ends with a slash.
