@@ -29,8 +29,8 @@ import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.exceptions.AiException;
 import net.ravendb.client.exceptions.TooManyTokensException;
 import net.ravendb.client.infrastructure.EnableOnServer;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Disabled;
 
 import java.util.Collections;
 import java.util.Map;
