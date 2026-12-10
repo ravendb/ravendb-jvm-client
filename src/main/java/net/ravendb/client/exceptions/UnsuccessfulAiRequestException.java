@@ -4,6 +4,10 @@ public class UnsuccessfulAiRequestException extends AiException {
 
     private int statusCode;
 
+    public UnsuccessfulAiRequestException(String message) {
+        super(message);
+    }
+
     public UnsuccessfulAiRequestException(String message, int statusCode) {
         super(message);
         this.statusCode = statusCode;

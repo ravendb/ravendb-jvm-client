@@ -12,6 +12,7 @@ import net.ravendb.client.documents.operations.etl.queue.QueueBrokerType;
 import net.ravendb.client.documents.operations.etl.queue.QueueConnectionString;
 import net.ravendb.client.documents.operations.etl.queue.RabbitMqConnectionSettings;
 import net.ravendb.client.documents.operations.etl.sql.SqlConnectionString;
+import net.ravendb.client.exceptions.BadRequestException;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import net.ravendb.client.serverwide.ConnectionStringType;
 import net.ravendb.client.documents.operations.etl.RavenConnectionString;
@@ -19,10 +20,13 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 public class ConnectionStringsTest extends RemoteTestBase {
 
@@ -378,6 +382,33 @@ public class ConnectionStringsTest extends RemoteTestBase {
 
         assertThat(errors).isNotEmpty();
         assertThat(errors.get(0)).contains("At least one of the following settings must be set");
+    }
+
+    @EnableOnServer(thresholdVersion = "7.2.8")
+    @Test
+    public void putAiConnectionString_WithoutProviderSettings_ShouldThrow() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            AiConnectionString connectionString = new AiConnectionString();
+            connectionString.setName("no-provider");
+            connectionString.setIdentifier("no-provider");
+            connectionString.setModelType(AiModelType.Chat);
+
+            BadRequestException exception = catchThrowableOfType(
+                    () -> store.maintenance().send(new PutConnectionStringOperation<>(connectionString)), BadRequestException.class);
+            assertThat(exception).isNotNull();
+            assertThat(exception.getMessage()).contains("At least one of the following settings must be set");
+
+            // every provider settings property has to be listed in the error
+            List<String> settingsNames = Arrays.stream(AiConnectionString.class.getMethods())
+                    .filter(m -> m.getName().startsWith("get") && m.getParameterCount() == 0)
+                    .filter(m -> AbstractAiSettings.class.isAssignableFrom(m.getReturnType()))
+                    .map(m -> m.getName().substring("get".length()))
+                    .collect(Collectors.toList());
+            assertThat(settingsNames).isNotEmpty();
+            for (String name : settingsNames) {
+                assertThat(exception.getMessage()).contains(name);
+            }
+        }
     }
 
     @EnableOnServer(thresholdVersion = "7.1")
