@@ -65,6 +65,8 @@ public final class HuggingFaceSettings extends AbstractAiSettings {
 
     @Override
     public void validateFields(List<String> errors) {
+        super.validateFields(errors);
+
         if (StringUtils.isBlank(model)) {
             errors.add("Value of 'model' field cannot be empty.");
         }

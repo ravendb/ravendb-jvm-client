@@ -19,7 +19,7 @@ import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.infrastructure.DisabledOnPullRequest;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import net.ravendb.client.test.client.documents.AI.AiOutputOptionsTest.AlternativeSchema;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -72,14 +72,13 @@ public class RavenDB_24824Test extends RemoteTestBase {
         }
     }
 
-    // the tests below need a live OpenAI model and run only when the API key is set (non-blank),
+    // the tests below need a live OpenAI model, so they are disabled (kept for compilation); to run one, set the API key
     // using the same environment variable as the C# tests (RavenTestHelper.EnvironmentVariables.AiIntegrationOpenAiApiKeyEnvName)
     private static final String OPENAI_API_KEY = "RAVEN_AI_INTEGRATION_OPENAI_API_KEY";
-    private static final String NOT_BLANK = "(?s).*\\S.*";
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void outputSchemaFieldTrackedPerTurnInDocument() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -125,7 +124,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void runWithoutSchemaReturnsRawString() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -141,7 +140,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void streamWithoutSchemaStreamsRawText() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -161,7 +160,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void convenienceOverloadsWork() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -185,7 +184,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void canHandleNoArgsTool() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -215,7 +214,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void multiTurnConversationResumesCorrectlyAfterNoSchemaTurn() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -236,7 +235,7 @@ public class RavenDB_24824Test extends RemoteTestBase {
 
     @EnableOnServer(thresholdVersion = "7.2")
     @DisabledOnPullRequest
-    @EnabledIfEnvironmentVariable(named = OPENAI_API_KEY, matches = NOT_BLANK)
+    @Disabled("Requires a live OpenAI API key: set RAVEN_AI_INTEGRATION_OPENAI_API_KEY and remove @Disabled")
     @Test
     public void canStreamWithSchemaOverride() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {

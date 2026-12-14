@@ -77,6 +77,8 @@ public final class OllamaSettings extends AbstractAiSettings {
 
     @Override
     public void validateFields(List<String> errors) {
+        super.validateFields(errors);
+
         if (StringUtils.isBlank(uri)) {
             errors.add("Value of 'uri' field cannot be empty.");
         }

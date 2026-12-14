@@ -75,7 +75,7 @@ public class RequestExecutor implements CleanCloseable {
      */
     public static Consumer<HttpUriRequestBase> requestPostProcessor = null;
 
-    public static final String CLIENT_VERSION = "7.2.7";
+    public static final String CLIENT_VERSION = "7.2.11";
 
     private static final ConcurrentMap<HttpClientCacheKey, CloseableHttpClient> globalHttpClientCache = new ConcurrentHashMap<>();
 

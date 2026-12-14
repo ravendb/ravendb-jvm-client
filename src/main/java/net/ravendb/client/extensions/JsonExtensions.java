@@ -3,6 +3,7 @@ package net.ravendb.client.extensions;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.deser.ContextualDeserializer;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
@@ -28,6 +29,7 @@ import java.time.Duration;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 
 public class JsonExtensions {
@@ -73,6 +75,23 @@ public class JsonExtensions {
             }
 
             gen.writeString(sb.toString());
+        }
+    }
+
+    /**
+     * Reads a string map with case-insensitive keys, like C# [JsonDeserializationStringDictionary(StringComparison.OrdinalIgnoreCase)].
+     */
+    public static class CaseInsensitiveStringMapDeserializer extends StdDeserializer<Map<String, String>> {
+
+        public CaseInsensitiveStringMapDeserializer() {
+            super(Map.class);
+        }
+
+        @Override
+        public Map<String, String> deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+            Map<String, String> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            map.putAll(p.readValueAs(new TypeReference<Map<String, String>>() {}));
+            return map;
         }
     }
 

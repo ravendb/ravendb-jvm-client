@@ -12,5 +12,9 @@ public enum AiConnectorType {
     Google,
     HuggingFace,
     MistralAi,
-    Vertex
+    Vertex,
+    /**
+     * Anthropic (native Claude Messages API).
+     */
+    Anthropic
 }

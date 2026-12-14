@@ -23,11 +23,14 @@ public abstract class AbstractAiSettings {
     }
 
     /**
-     * Validates the settings fields and adds any errors to the provided list.
-     *
+     * Validates provider-specific fields, adding messages to the supplied error list.
      * @param errors List to collect validation error messages.
      */
-    public abstract void validateFields(List<String> errors);
+    public void validateFields(List<String> errors) {
+        if (embeddingsMaxConcurrentBatches != null && embeddingsMaxConcurrentBatches <= 0) {
+            errors.add("Value of 'embeddingsMaxConcurrentBatches' field must be a positive number.");
+        }
+    }
 
     /**
      * Compares this settings instance with another to detect differences.

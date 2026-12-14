@@ -27,6 +27,15 @@ public interface IAiSettings {
     String getEndpoint();
 
     /**
+     * Gets whether prompt caching is enabled.
+     *
+     * @return true/false when set explicitly, or null to apply the provider default.
+     */
+    default Boolean getEnablePromptCache() {
+        return null;
+    }
+
+    /**
      * Returns the base endpoint URI, ensuring it ends with a slash.
      *
      * @return the normalized base endpoint URI.
