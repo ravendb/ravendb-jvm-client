@@ -353,12 +353,11 @@ public class RequestExecutor implements CleanCloseable {
 
                 conventions.updateFrom(result.getConfiguration());
 
-                NodeSelector nodeSelector = _nodeSelector;
-                if (nodeSelector != null) {
+                if (_nodeSelector != null) {
                     if (conventions.getReadBalanceBehavior() == ReadBalanceBehavior.FASTEST_NODE) {
-                        nodeSelector.scheduleSpeedTest();
+                        _nodeSelector.scheduleSpeedTest();
                     } else {
-                        nodeSelector.disableFastestNodeReadBalance();
+                        _nodeSelector.disableFastestNodeReadBalance();
                     }
                 }
 
@@ -657,6 +656,7 @@ public class RequestExecutor implements CleanCloseable {
                         ServerNode serverNode = new ServerNode();
                         serverNode.setUrl(url);
                         serverNode.setDatabase(_databaseName);
+                        serverNode.setServerRole(ServerNode.Role.MEMBER);
                         serverNode.setClusterTag("!");
                         return serverNode;
                     }).collect(Collectors.toList());
@@ -1344,7 +1344,7 @@ public class RequestExecutor implements CleanCloseable {
                         return true;
                     }
 
-                    execute(indexAndNode.currentNode, indexAndNode.currentIndex, command, false, sessionInfo);
+                    execute(indexAndNode.currentNode, indexAndNode.currentIndex, command, true, sessionInfo);
                     return true;
                 case HttpStatus.SC_GATEWAY_TIMEOUT:
                 case HttpStatus.SC_REQUEST_TIMEOUT:
@@ -1785,9 +1785,8 @@ public class RequestExecutor implements CleanCloseable {
             _updateTopologyTimer.close();
         }
 
-        NodeSelector nodeSelector = _nodeSelector;
-        if (nodeSelector != null) {
-            nodeSelector.close();
+        if (_nodeSelector != null) {
+            _nodeSelector.close();
         }
         
         disposeAllFailedNodesTimers();
