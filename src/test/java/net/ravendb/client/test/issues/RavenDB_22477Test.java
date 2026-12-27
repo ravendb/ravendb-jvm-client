@@ -33,6 +33,14 @@ public class RavenDB_22477Test {
         assertCorax(new TimeSeriesIndex().createIndexDefinition());
     }
 
+    @Test
+    public void compoundFields_Are_Passed_To_Index_Definition() {
+        assertCompoundField(new MyCounterIndex());
+        assertCompoundField(new CounterMapReduceIndexForMultipleCounterGroups());
+        assertCompoundField(new MyTsIndex());
+        assertCompoundField(new TimeSeriesIndex());
+    }
+
     // RavenDB-21021
     @Test
     public void compoundFields_Are_Passed_To_Index_Definition_MultiMap() {

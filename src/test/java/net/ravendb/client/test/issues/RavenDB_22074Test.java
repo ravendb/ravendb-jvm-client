@@ -8,6 +8,7 @@ import net.ravendb.client.documents.operations.expiration.ConfigureExpirationOpe
 import net.ravendb.client.documents.operations.expiration.ExpirationConfiguration;
 import net.ravendb.client.documents.operations.refresh.ConfigureRefreshOperation;
 import net.ravendb.client.documents.operations.refresh.RefreshConfiguration;
+import net.ravendb.client.infrastructure.DisabledOnPullRequest;
 import net.ravendb.client.serverwide.DatabaseRecordWithEtag;
 import net.ravendb.client.serverwide.operations.GetDatabaseRecordOperation;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // C# verifies MaxItemsToProcess through server internals (BackgroundWorkParameters);
 // the client-observable part is that the value round-trips through the database record
+@DisabledOnPullRequest
 public class RavenDB_22074Test extends RemoteTestBase {
 
     @Test
