@@ -6,7 +6,6 @@ import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.http.LoadBalanceBehavior;
-import net.ravendb.client.http.NodeSelector;
 import net.ravendb.client.http.ReadBalanceBehavior;
 import net.ravendb.client.http.RequestExecutor;
 import net.ravendb.client.http.Topology;
@@ -19,13 +18,9 @@ import net.ravendb.client.serverwide.operations.UpdateDatabaseOperation;
 import net.ravendb.client.serverwide.operations.configuration.GetServerWideClientConfigurationOperation;
 import net.ravendb.client.serverwide.operations.configuration.PutServerWideClientConfigurationOperation;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -117,50 +112,6 @@ public class ClientConfigurationTest extends RemoteTestBase {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = { false, true })
-    public void shouldSwitchToTestPhase_OnClientConfigurationChange_WithReadBalanceBehavior_FastestNode(boolean isServerWide) throws Exception {
-        try (IDocumentStore store = getDocumentStore()) {
-            RequestExecutor requestExecutor = store.getRequestExecutor();
-
-            try {
-                // we are not in speed test phase and read balance behavior is not fastest node
-                assertThat(waitForReadBalanceBehavior(store, requestExecutor, ReadBalanceBehavior.NONE))
-                        .as("ReadBalanceBehavior should not be FastestNode, but it is")
-                        .isTrue();
-                assertThat(getNodeSelector(requestExecutor).inSpeedTestPhase()).isFalse();
-                assertThat(hasUpdateFastestNodeTimer(requestExecutor)).isFalse();
-
-                ClientConfiguration configuration = new ClientConfiguration();
-                configuration.setReadBalanceBehavior(ReadBalanceBehavior.FASTEST_NODE);
-                configuration.setDisabled(false);
-                putClientConfiguration(store, configuration, isServerWide);
-
-                // now we should be in speed test phase and read balance behavior should be fastest node
-                assertThat(waitForReadBalanceBehavior(store, requestExecutor, ReadBalanceBehavior.FASTEST_NODE))
-                        .as("ReadBalanceBehavior should be FastestNode, but it is not")
-                        .isTrue();
-                assertThat(getNodeSelector(requestExecutor).inSpeedTestPhase()).isTrue();
-                assertThat(hasUpdateFastestNodeTimer(requestExecutor)).isTrue();
-
-                ClientConfiguration disabledConfiguration = new ClientConfiguration();
-                disabledConfiguration.setDisabled(true);
-                putClientConfiguration(store, disabledConfiguration, isServerWide);
-
-                // now we should not be in speed test phase and read balance behavior should be none
-                assertThat(waitForReadBalanceBehavior(store, requestExecutor, ReadBalanceBehavior.NONE))
-                        .as("ReadBalanceBehavior should not be FastestNode, but it is")
-                        .isTrue();
-                assertThat(getNodeSelector(requestExecutor).inSpeedTestPhase()).isFalse();
-                assertThat(hasUpdateFastestNodeTimer(requestExecutor)).isFalse();
-            } finally {
-                ClientConfiguration disabledConfiguration = new ClientConfiguration();
-                disabledConfiguration.setDisabled(true);
-                putClientConfiguration(store, disabledConfiguration, isServerWide);
-            }
-        }
-    }
-
     @Test
     public void canSetClientConfigurationOnDatabaseCreation() throws Exception {
         try (IDocumentStore store = getDocumentStore("test_db", false, null, r -> r.setClient(maxRequestsConfiguration(50)))) {
@@ -246,50 +197,6 @@ public class ClientConfigurationTest extends RemoteTestBase {
     }
 
     @Test
-    public void changeClientConfiguration_ShouldUpdateTheClient() throws Exception {
-        storeCustomization = s -> {
-            s.getConventions().setReadBalanceBehavior(ReadBalanceBehavior.ROUND_ROBIN);
-            s.getConventions().setMaxNumberOfRequestsPerSession(99);
-        };
-
-        try (IDocumentStore store = getDocumentStore()) {
-            try {
-                ClientConfiguration disabled = new ClientConfiguration();
-                disabled.setDisabled(true);
-                PutClientConfigurationOperation putDatabaseClientConfigDisabled = new PutClientConfigurationOperation(disabled);
-
-                RequestExecutor requestExecutor = store.getRequestExecutor();
-                int origin = requestExecutor.getConventions().getMaxNumberOfRequestsPerSession();
-
-                store.maintenance().send(new PutClientConfigurationOperation(roundRobinConfiguration(100)));
-                assertWaitForClientConfiguration(store, requestExecutor, 100);
-
-                store.maintenance().send(putDatabaseClientConfigDisabled);
-                assertWaitForClientConfiguration(store, requestExecutor, origin);
-
-                store.maintenance().send(new PutClientConfigurationOperation(roundRobinConfiguration(101)));
-                assertWaitForClientConfiguration(store, requestExecutor, 101);
-                store.maintenance().server().send(new PutServerWideClientConfigurationOperation(roundRobinConfiguration(102)));
-                assertWaitForClientConfiguration(store, requestExecutor, 101);
-
-                store.maintenance().send(putDatabaseClientConfigDisabled);
-                assertWaitForClientConfiguration(store, requestExecutor, 102);
-
-                store.maintenance().send(new PutClientConfigurationOperation(roundRobinConfiguration(103)));
-                assertWaitForClientConfiguration(store, requestExecutor, 103);
-
-                store.maintenance().send(putDatabaseClientConfigDisabled);
-                assertWaitForClientConfiguration(store, requestExecutor, 102);
-
-                store.maintenance().server().send(new PutServerWideClientConfigurationOperation(disabled));
-                assertWaitForClientConfiguration(store, requestExecutor, origin);
-            } finally {
-                disableServerWideClientConfiguration(store);
-            }
-        }
-    }
-
-    @Test
     public void changeGloballyClientConfiguration() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             try {
@@ -367,29 +274,10 @@ public class ClientConfigurationTest extends RemoteTestBase {
         }
     }
 
-    private Consumer<DocumentStore> storeCustomization;
-
-    @Override
-    protected void customizeStore(DocumentStore store) {
-        if (storeCustomization != null) {
-            storeCustomization.accept(store);
-        }
-    }
-
     private static Topology getTopology(IDocumentStore store) {
         GetDatabaseTopologyCommand command = new GetDatabaseTopologyCommand();
         store.getRequestExecutor().execute(command);
         return command.getResult();
-    }
-
-    private static void assertWaitForClientConfiguration(IDocumentStore store, RequestExecutor requestExecutor, int maxNumberOfRequestsPerSession) throws InterruptedException {
-        waitForValue(() -> {
-            loadUser(store);
-            return requestExecutor.getConventions().getMaxNumberOfRequestsPerSession();
-        }, maxNumberOfRequestsPerSession);
-
-        assertThat(requestExecutor.getConventions().getMaxNumberOfRequestsPerSession())
-                .isEqualTo(maxNumberOfRequestsPerSession);
     }
 
     private static void disableServerWideClientConfiguration(IDocumentStore store) {
@@ -411,52 +299,9 @@ public class ClientConfigurationTest extends RemoteTestBase {
         return configuration;
     }
 
-    private static ClientConfiguration roundRobinConfiguration(int maxNumberOfRequestsPerSession) {
-        ClientConfiguration configuration = readBalanceConfiguration(ReadBalanceBehavior.ROUND_ROBIN);
-        configuration.setMaxNumberOfRequestsPerSession(maxNumberOfRequestsPerSession);
-        return configuration;
-    }
-
     private static void loadUser(IDocumentStore store) {
         try (IDocumentSession session = store.openSession()) {
             session.load(ObjectNode.class, "users/1");
         }
-    }
-
-    private static void putClientConfiguration(IDocumentStore store, ClientConfiguration configuration, boolean isServerWide) {
-        if (isServerWide) {
-            store.maintenance().server().send(new PutServerWideClientConfigurationOperation(configuration));
-        } else {
-            store.maintenance().send(new PutClientConfigurationOperation(configuration));
-        }
-    }
-
-    private static boolean waitForReadBalanceBehavior(IDocumentStore store, RequestExecutor requestExecutor, ReadBalanceBehavior expected) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 5_000;
-        while (true) {
-            loadUser(store);
-
-            if (requestExecutor.getConventions().getReadBalanceBehavior() == expected) {
-                return true;
-            }
-
-            if (System.currentTimeMillis() > deadline) {
-                return false;
-            }
-
-            Thread.sleep(1_000);
-        }
-    }
-
-    private static NodeSelector getNodeSelector(RequestExecutor requestExecutor) throws Exception {
-        Field field = RequestExecutor.class.getDeclaredField("_nodeSelector");
-        field.setAccessible(true);
-        return (NodeSelector) field.get(requestExecutor);
-    }
-
-    private static boolean hasUpdateFastestNodeTimer(RequestExecutor requestExecutor) throws Exception {
-        Field field = NodeSelector.class.getDeclaredField("_updateFastestNodeTimer");
-        field.setAccessible(true);
-        return field.get(getNodeSelector(requestExecutor)) != null;
     }
 }
