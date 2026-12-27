@@ -4,9 +4,9 @@ on:
   schedule:
     - cron: "0 10 * * 6"
   push:
-    branches: [ v7.2 ]
+    branches: [ v7.2, v7.2-synced ]
   pull_request:
-    branches: [ v7.2 ]
+    branches: [ v7.2, v7.2-synced ]
   workflow_dispatch:
     inputs:
       ravendb_version:
