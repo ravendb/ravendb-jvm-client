@@ -16,6 +16,7 @@ import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.exceptions.AiAgentParameterCollisionException;
 import net.ravendb.client.exceptions.RavenException;
 import net.ravendb.client.exceptions.UnsupportedAiQueryParameterException;
+import net.ravendb.client.infrastructure.DisabledOnPullRequest;
 import net.ravendb.client.infrastructure.EnableOnServer;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,7 @@ public class RavenDB_27289Test extends RemoteTestBase {
             "{\"type\":\"object\",\"properties\":{\"TelegramUsername\":{\"type\":\"string\"}},\"required\":[],\"additionalProperties\":false}";
 
     @EnableOnServer(thresholdVersion = "7.2.8")
+    @DisabledOnPullRequest
     @Test
     public void theRefusalReachesTheClientAsItsOwnType() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -63,6 +65,7 @@ public class RavenDB_27289Test extends RemoteTestBase {
     }
 
     @EnableOnServer(thresholdVersion = "7.2.8")
+    @DisabledOnPullRequest
     @Test
     public void toolSchemaDeclaringTheScopingParameterAsOptionalIsRejected() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
