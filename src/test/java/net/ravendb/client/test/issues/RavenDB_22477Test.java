@@ -1,6 +1,8 @@
 package net.ravendb.client.test.issues;
 
 import net.ravendb.client.Constants;
+import net.ravendb.client.documents.indexes.AbstractIndexCreationTaskBase;
+import net.ravendb.client.documents.indexes.AbstractMultiMapIndexCreationTask;
 import net.ravendb.client.documents.indexes.IndexDefinition;
 import net.ravendb.client.documents.indexes.SearchEngineType;
 import net.ravendb.client.documents.indexes.counters.AbstractCountersIndexCreationTask;
@@ -31,9 +33,29 @@ public class RavenDB_22477Test {
         assertCorax(new TimeSeriesIndex().createIndexDefinition());
     }
 
+    // RavenDB-21021
+    @Test
+    public void compoundFields_Are_Passed_To_Index_Definition_MultiMap() {
+        assertCompoundField(new UsersAndCompanies_ByName());
+    }
+
+    private static void assertCompoundField(AbstractIndexCreationTaskBase<? extends IndexDefinition> index) {
+        index.compoundField("First", "Second");
+
+        assertThat(index.createIndexDefinition().getCompoundFields())
+                .containsExactly(new String[] { "First", "Second" });
+    }
+
     private static void assertCorax(IndexDefinition indexDefinition) {
         assertThat(indexDefinition.getConfiguration().get(Constants.Configuration.Indexes.INDEXING_STATIC_SEARCH_ENGINE_TYPE))
                 .isEqualTo("Corax");
+    }
+
+    public static class UsersAndCompanies_ByName extends AbstractMultiMapIndexCreationTask {
+        public UsersAndCompanies_ByName() {
+            addMap("from u in docs.Users select new { Name = u.name }");
+            addMap("from c in docs.Companies select new { Name = c.name }");
+        }
     }
 
     public static class MyCounterIndex extends AbstractJavaScriptCountersIndexCreationTask {
