@@ -3,6 +3,7 @@ package net.ravendb.client.documents.bulkInsert;
 import net.ravendb.client.documents.BulkInsertOperation;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -37,8 +38,8 @@ public abstract class BulkInsertWriterBase implements Closeable {
         _memoryBuffer = new ByteArrayOutputStream();
         _backgroundMemoryBuffer = new ByteArrayOutputStream();
 
-        _currentWriteStream = new OutputStreamWriter(_memoryBuffer);
-        _backgroundWriteStream = new OutputStreamWriter(_backgroundMemoryBuffer);
+        _currentWriteStream = new OutputStreamWriter(_memoryBuffer, StandardCharsets.UTF_8);
+        _backgroundWriteStream = new OutputStreamWriter(_backgroundMemoryBuffer, StandardCharsets.UTF_8);
 
         _asyncWrite = CompletableFuture.completedFuture(null);
         updateFlushTime();

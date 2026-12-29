@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 public class StreamExposerContent extends AbstractHttpEntity {
     public final CompletableFuture<OutputStream> outputStream;
@@ -42,7 +44,9 @@ public class StreamExposerContent extends AbstractHttpEntity {
     }
 
     @Override
-    public void writeTo(OutputStream outputStream) {
+    public void writeTo(OutputStream outputStream) throws IOException {
+        outputStream.flush();
+
         this.outputStream.complete(outputStream);
         try {
             _done.get();
@@ -54,6 +58,17 @@ public class StreamExposerContent extends AbstractHttpEntity {
     @Override
     public void close() throws IOException {
         // no-op
+    }
+
+    protected Throwable getException() {
+        try {
+            _done.getNow(null);
+            return null;
+        } catch (CompletionException e) {
+            return e.getCause();
+        } catch (CancellationException e) {
+            return e;
+        }
     }
 
     public boolean complete() {

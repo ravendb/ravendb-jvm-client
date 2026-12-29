@@ -35,13 +35,13 @@ import net.ravendb.client.json.MetadataAsDictionary;
 import net.ravendb.client.primitives.*;
 import net.ravendb.client.primitives.Timer;
 import net.ravendb.client.util.StreamExposerContent;
+import net.ravendb.client.util.GzipSyncFlushCompressingEntity;
 import net.ravendb.client.util.ZstdCompressingEntity;
 import org.apache.commons.lang3.NotImplementedException;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
-import org.apache.hc.client5.http.entity.GzipCompressingEntity;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpEntity;
@@ -52,6 +52,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 
@@ -69,8 +70,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     public static class BulkInsertStreamExposerContent extends StreamExposerContent {
        public void done() {
-           if (complete()) {
-               throw new BulkInsertProtocolViolationException("Unable to close the stream");
+           if (!complete()) {
+               throw new BulkInsertProtocolViolationException("Unable to close the stream", getException());
            }
        }
     }
@@ -127,7 +128,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             switch (_compressionAlgorithm) {
                 case Gzip:
-                    return new GzipCompressingEntity(entity);
+                    return new GzipSyncFlushCompressingEntity(entity);
                 case Zstd:
                     return new ZstdCompressingEntity(entity);
                 default:
@@ -175,7 +176,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     private final Timer _timer;
     private final Semaphore _streamLock;
-    private final Duration _heartbeatCheckInterval = Duration.ofSeconds(30);
+    private volatile boolean _disposed;
+    private final Duration _heartbeatCheckInterval;
 
     public BulkInsertOperation(String database, DocumentStore store) {
         this(database, store, null);
@@ -210,10 +212,15 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
         _streamLock = new Semaphore(1);
 
+        BulkInsertOptions.TestingStuff testing = _options.getForTestingPurposes();
+        _heartbeatCheckInterval = testing != null && testing.getOverrideHeartbeatCheckInterval() > 0
+                ? Duration.ofMillis(testing.getOverrideHeartbeatCheckInterval() / 4)
+                : Duration.ofSeconds(30);
+
         TimerState timerState = new TimerState();
         timerState.parent = new WeakReference<>(this);
 
-        _timer = new Timer(() -> this.handleHeartbeat(timerState), _heartbeatCheckInterval, _heartbeatCheckInterval, _executorService);
+        _timer = new Timer(() -> handleHeartbeat(timerState), _heartbeatCheckInterval, _heartbeatCheckInterval, _executorService);
         timerState.timer = _timer;
     }
 
@@ -246,8 +253,13 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         }
 
         try {
+            if (_disposed) {
+                return;
+            }
+
             executeBeforeStore();
             endPreviousCommandIfNeeded();
+            invokeTestingHook(BulkInsertOptions.TestingStuff::getOnSendHeartBeatDoBulkStore);
             if (!checkServerVersion(_requestExecutor.getLastServerVersion())) {
                 return;
             }
@@ -261,6 +273,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             _writer.write("{\"Type\":\"HeartBeat\"}");
 
             flushIfNeeded(true);
+
+            invokeTestingHook(BulkInsertOptions.TestingStuff::getOnSendHeartBeatAfterFlush);
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
@@ -328,7 +342,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         _nodeTag = bulkInsertGetIdRequest.getNodeTag();
 
         if (_onProgressInitialized && _unsubscribeChanges == null) {
-            _unsubscribeChanges = _store.changes()
+            _unsubscribeChanges = _store.changes(_database, _nodeTag)
                     .forOperationId(_operationId)
                     .subscribe(new BulkInsertObserver(this, _conventions));
         }
@@ -388,8 +402,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             endPreviousCommandIfNeeded();
 
             writeToStream(entity, id, metadata, CommandType.PUT);
-        } finally {
-            _concurrentCheck.set(0);
         }
     }
 
@@ -432,15 +444,24 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         if (e instanceof BulkInsertClientException) {
             throw (BulkInsertClientException) e;
         }
-        BulkInsertAbortedException error = getExceptionFromOperation();
-        if (error != null) {
-            throw error;
+        BulkInsertAbortedException errorFromServer = null;
+        try {
+            errorFromServer = getExceptionFromOperation();
+        } catch (Exception ignored) {
+        }
+
+        if (errorFromServer != null) {
+            throw errorFromServer;
         }
 
         throwOnUnavailableStream(documentId, e);
     }
 
     private CleanCloseable concurrencyCheck() {
+        if (_disposed) {
+            throw new IllegalStateException("The bulk insert operation has already been disposed and cannot be used");
+        }
+
         if (!_concurrentCheck.compareAndSet(0, 1)) {
             throw new BulkInsertInvalidOperationException("Bulk Insert store methods cannot be executed concurrently.");
         }
@@ -450,7 +471,14 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         } catch (InterruptedException e) {
             throw new IllegalStateException("Unable to acquire lock");
         }
-        return new ReleaseStream(this);
+
+        ReleaseStream releaseStream = new ReleaseStream(this);
+        if (_disposed) {
+            releaseStream.close();
+            throw new IllegalStateException("The bulk insert operation has already been disposed and cannot be used");
+        }
+
+        return releaseStream;
     }
 
     private void endPreviousCommandIfNeeded() {
@@ -512,7 +540,12 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             BulkInsertCommand bulkCommand = new BulkInsertCommand(_operationId, useCompression ? _conventions.getHttpCompressionAlgorithm() : null, _writer.streamExposer, _nodeTag, _options.isSkipOverwriteIfUnchanged());
 
             _bulkInsertExecuteTask = CompletableFuture.supplyAsync(() -> {
-                _requestExecutor.execute(bulkCommand);
+                try {
+                    _requestExecutor.execute(bulkCommand);
+                } catch (Exception e) {
+                    _writer.streamExposer.errorOnRequestStart(e);
+                    throw e;
+                }
                 return null;
             }, _executorService);
 
@@ -549,6 +582,9 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     @Override
     public void close() {
+        _disposed = true;
+        boolean streamLockTaken = false;
+
         try {
             if (_writer.streamExposer.isDone()) {
                 return;
@@ -561,11 +597,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             try {
                 _streamLock.acquire();
-                try {
-                    _writer.close();
-                } finally {
-                    _streamLock.release();
-                }
+                streamLockTaken = true;
+                _writer.close();
             } catch (Exception e) {
                 flushEx = e;
             } finally {
@@ -591,6 +624,10 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         } finally {
             if (_timer != null) {
                 _timer.close();
+            }
+
+            if (streamLockTaken) {
+                _streamLock.release();
             }
         }
     }
@@ -687,6 +724,18 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private void flushIfNeeded(boolean force) throws IOException, ExecutionException, InterruptedException {
         force = force || isHeartbeatIntervalExceeded();
         _writer.flushIfNeeded(force);
+    }
+
+    private void invokeTestingHook(Function<BulkInsertOptions.TestingStuff, Runnable> hook) {
+        BulkInsertOptions.TestingStuff testing = _options.getForTestingPurposes();
+        if (testing == null) {
+            return;
+        }
+
+        Runnable action = hook.apply(testing);
+        if (action != null) {
+            action.run();
+        }
     }
 
     private boolean isHeartbeatIntervalExceeded() {
