@@ -3,6 +3,7 @@ package net.ravendb.client.test.client.bulkInsert;
 import net.ravendb.client.Constants;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.BulkInsertOperation;
+import net.ravendb.client.documents.BulkInsertTestingHooks;
 import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.bulkInsert.BulkInsertOptions;
@@ -231,9 +232,9 @@ public class BulkInsertsTest extends RemoteTestBase {
         CountDownLatch inHeartbeat = new CountDownLatch(1);
         CountDownLatch releaseHeartbeat = new CountDownLatch(1);
 
-        BulkInsertOptions options = new BulkInsertOptions();
-        options.forTestingPurposesOnly().setOverrideHeartbeatCheckInterval(1000);
-        options.forTestingPurposesOnly().setOnSendHeartBeatDoBulkStore(() -> {
+        BulkInsertTestingHooks testing = new BulkInsertTestingHooks()
+                .setOverrideHeartbeatCheckInterval(1000)
+                .setOnSendHeartBeatDoBulkStore(() -> {
             inHeartbeat.countDown();
             try {
                 releaseHeartbeat.await();
@@ -244,7 +245,7 @@ public class BulkInsertsTest extends RemoteTestBase {
 
         try (IDocumentStore store = getDocumentStore()) {
             CompletableFuture<Void> storeTask = new CompletableFuture<>();
-            BulkInsertOperation bulkInsert = store.bulkInsert(options);
+            BulkInsertOperation bulkInsert = testing.bulkInsert(store, null);
             try {
                 assertThat(inHeartbeat.await(30, TimeUnit.SECONDS))
                         .isTrue();

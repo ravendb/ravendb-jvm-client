@@ -178,12 +178,17 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private final Semaphore _streamLock;
     private volatile boolean _disposed;
     private final Duration _heartbeatCheckInterval;
+    private final TestingStuff _forTestingPurposes;
 
     public BulkInsertOperation(String database, DocumentStore store) {
         this(database, store, null);
     }
 
     public BulkInsertOperation(String database, DocumentStore store, BulkInsertOptions options) {
+        this(database, store, options, null);
+    }
+
+    BulkInsertOperation(String database, DocumentStore store, BulkInsertOptions options, TestingStuff forTestingPurposes) {
         _executorService = store.getExecutorService();
         _conventions = store.getConventions();
         _store = store;
@@ -212,9 +217,9 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
         _streamLock = new Semaphore(1);
 
-        BulkInsertOptions.TestingStuff testing = _options.getForTestingPurposes();
-        _heartbeatCheckInterval = testing != null && testing.getOverrideHeartbeatCheckInterval() > 0
-                ? Duration.ofMillis(testing.getOverrideHeartbeatCheckInterval() / 4)
+        _forTestingPurposes = forTestingPurposes;
+        _heartbeatCheckInterval = forTestingPurposes != null && forTestingPurposes.overrideHeartbeatCheckInterval > 0
+                ? Duration.ofMillis(forTestingPurposes.overrideHeartbeatCheckInterval / 4)
                 : Duration.ofSeconds(30);
 
         TimerState timerState = new TimerState();
@@ -222,6 +227,12 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
         _timer = new Timer(() -> handleHeartbeat(timerState), _heartbeatCheckInterval, _heartbeatCheckInterval, _executorService);
         timerState.timer = _timer;
+    }
+
+    static class TestingStuff {
+        volatile Runnable onSendHeartBeatDoBulkStore;
+        volatile Runnable onSendHeartBeatAfterFlush;
+        volatile int overrideHeartbeatCheckInterval;
     }
 
     private static class TimerState {
@@ -259,7 +270,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             executeBeforeStore();
             endPreviousCommandIfNeeded();
-            invokeTestingHook(BulkInsertOptions.TestingStuff::getOnSendHeartBeatDoBulkStore);
+            invokeTestingHook(t -> t.onSendHeartBeatDoBulkStore);
             if (!checkServerVersion(_requestExecutor.getLastServerVersion())) {
                 return;
             }
@@ -274,7 +285,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             flushIfNeeded(true);
 
-            invokeTestingHook(BulkInsertOptions.TestingStuff::getOnSendHeartBeatAfterFlush);
+            invokeTestingHook(t -> t.onSendHeartBeatAfterFlush);
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
@@ -726,13 +737,12 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         _writer.flushIfNeeded(force);
     }
 
-    private void invokeTestingHook(Function<BulkInsertOptions.TestingStuff, Runnable> hook) {
-        BulkInsertOptions.TestingStuff testing = _options.getForTestingPurposes();
-        if (testing == null) {
+    private void invokeTestingHook(Function<TestingStuff, Runnable> hook) {
+        if (_forTestingPurposes == null) {
             return;
         }
 
-        Runnable action = hook.apply(testing);
+        Runnable action = hook.apply(_forTestingPurposes);
         if (action != null) {
             action.run();
         }

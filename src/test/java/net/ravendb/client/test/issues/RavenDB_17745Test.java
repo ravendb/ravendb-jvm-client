@@ -2,8 +2,8 @@ package net.ravendb.client.test.issues;
 
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.BulkInsertOperation;
+import net.ravendb.client.documents.BulkInsertTestingHooks;
 import net.ravendb.client.documents.DocumentStore;
-import net.ravendb.client.documents.bulkInsert.BulkInsertOptions;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.infrastructure.entities.User;
 import net.ravendb.client.serverwide.DatabaseRecord;
@@ -51,10 +51,9 @@ public class RavenDB_17745Test extends RemoteTestBase {
     }
 
     private static void bulkInsertWithDelay(DocumentStore store) throws Exception {
-        BulkInsertOptions bulkInsertOptions = new BulkInsertOptions();
-        bulkInsertOptions.forTestingPurposesOnly().setOverrideHeartbeatCheckInterval(READ_TIMEOUT);
+        BulkInsertTestingHooks testing = new BulkInsertTestingHooks().setOverrideHeartbeatCheckInterval(READ_TIMEOUT);
 
-        try (BulkInsertOperation bulk = store.bulkInsert(bulkInsertOptions)) {
+        try (BulkInsertOperation bulk = testing.bulkInsert(store, null)) {
             Thread.sleep(DELAY.toMillis());
             bulk.store(user("Daniel"), "users/1");
             bulk.store(user("Yael"), "users/2");
@@ -75,12 +74,11 @@ public class RavenDB_17745Test extends RemoteTestBase {
     private static void startStoreInTheMiddleOfAnHeartbeat(DocumentStore store) throws Exception {
         CountDownLatch mre = new CountDownLatch(1);
         CountDownLatch heartbeatFlushed = new CountDownLatch(1);
-        BulkInsertOptions bulkInsertOptions = new BulkInsertOptions();
-        bulkInsertOptions.forTestingPurposesOnly().setOverrideHeartbeatCheckInterval(READ_TIMEOUT);
+        BulkInsertTestingHooks testing = new BulkInsertTestingHooks().setOverrideHeartbeatCheckInterval(READ_TIMEOUT);
 
-        try (BulkInsertOperation bulk = store.bulkInsert(bulkInsertOptions)) {
-            bulkInsertOptions.forTestingPurposesOnly().setOnSendHeartBeatAfterFlush(heartbeatFlushed::countDown);
-            bulkInsertOptions.forTestingPurposesOnly().setOnSendHeartBeatDoBulkStore(mre::countDown);
+        try (BulkInsertOperation bulk = testing.bulkInsert(store, null)) {
+            testing.setOnSendHeartBeatAfterFlush(heartbeatFlushed::countDown);
+            testing.setOnSendHeartBeatDoBulkStore(mre::countDown);
 
             assertThat(mre.await(DELAY.toMillis() * 3, TimeUnit.MILLISECONDS))
                     .isTrue();
