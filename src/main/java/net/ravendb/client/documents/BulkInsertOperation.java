@@ -36,8 +36,6 @@ import net.ravendb.client.json.MetadataAsDictionary;
 import net.ravendb.client.primitives.*;
 import net.ravendb.client.primitives.Timer;
 import net.ravendb.client.util.StreamExposerContent;
-import net.ravendb.client.util.GzipSyncFlushCompressingEntity;
-import net.ravendb.client.util.ZstdCompressingEntity;
 import org.apache.commons.lang3.NotImplementedException;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -45,7 +43,6 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
-import org.apache.hc.core5.http.HttpEntity;
 
 import java.io.*;
 import java.lang.ref.WeakReference;
@@ -84,9 +81,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             return false;
         }
 
-        private final HttpCompressionAlgorithm _compressionAlgorithm;
-        private final CompressionLevel _compressionLevel;
-
         private final BulkInsertStreamExposerContent _stream;
 
         private final boolean _skipOverwriteIfUnchanged;
@@ -94,10 +88,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
         private String _requestNodeTag;
 
-        public BulkInsertCommand(long id, HttpCompressionAlgorithm compressionAlgorithm, CompressionLevel compressionLevel, BulkInsertStreamExposerContent stream, String nodeTag, boolean skipOverwriteIfUnchanged) {
+        public BulkInsertCommand(long id, BulkInsertStreamExposerContent stream, String nodeTag, boolean skipOverwriteIfUnchanged) {
             super(ClassicHttpResponse.class);
-            _compressionAlgorithm = compressionAlgorithm;
-            _compressionLevel = compressionLevel;
             _stream = stream;
             _id = id;
             this.selectedNodeTag = nodeTag;
@@ -120,23 +112,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                     + "&skipOverwriteIfUnchanged=" + (_skipOverwriteIfUnchanged ? "true" : "false");
 
             HttpPost message = new HttpPost(url);
-            message.setEntity(wrapEntity(_stream));
+            message.setEntity(_stream);
             return message;
-        }
-
-        private HttpEntity wrapEntity(HttpEntity entity) {
-            if (_compressionAlgorithm == null) {
-                return entity;
-            }
-
-            switch (_compressionAlgorithm) {
-                case Gzip:
-                    return new GzipSyncFlushCompressingEntity(entity, _compressionLevel);
-                case Zstd:
-                    return new ZstdCompressingEntity(entity, _compressionLevel);
-                default:
-                    throw new IllegalArgumentException("Invalid compression entity: " + _compressionAlgorithm);
-            }
         }
 
         @Override
@@ -560,7 +537,11 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     protected void ensureStream() {
         try {
-            BulkInsertCommand bulkCommand = new BulkInsertCommand(_operationId, compressionLevel != null && compressionLevel != CompressionLevel.NO_COMPRESSION ? _conventions.getHttpCompressionAlgorithm() : null, compressionLevel, _writer.streamExposer, _nodeTag, _options.isSkipOverwriteIfUnchanged());
+            if (compressionLevel != null && compressionLevel != CompressionLevel.NO_COMPRESSION) {
+                _writer.streamExposer.setContentEncoding(HttpCompressionAlgorithm.getContentEncoding(_requestExecutor.getConventions().getHttpCompressionAlgorithm()));
+            }
+
+            BulkInsertCommand bulkCommand = new BulkInsertCommand(_operationId, _writer.streamExposer, _nodeTag, _options.isSkipOverwriteIfUnchanged());
 
             _bulkInsertExecuteTask = CompletableFuture.supplyAsync(() -> {
                 try {
@@ -572,7 +553,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 return null;
             }, _executorService);
 
-            _writer.ensureStream();
+            _writer.ensureStream(_requestExecutor.getConventions().getHttpCompressionAlgorithm(), compressionLevel);
         } catch (Exception e) {
             throw new RavenException("Unable to open bulk insert stream ", e);
         }
