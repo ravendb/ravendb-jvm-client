@@ -180,7 +180,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private final Timer _timer;
     private final Semaphore _streamLock;
     private volatile boolean _disposed;
-    private final Duration _heartbeatCheckInterval;
+    private Duration _heartbeatCheckInterval = Duration.ofSeconds(30);
     private final TestingStuff _forTestingPurposes;
 
     public BulkInsertOperation(String database, DocumentStore store) {
@@ -221,9 +221,9 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         _streamLock = new Semaphore(1);
 
         _forTestingPurposes = forTestingPurposes;
-        _heartbeatCheckInterval = forTestingPurposes != null && forTestingPurposes.overrideHeartbeatCheckInterval > 0
-                ? Duration.ofMillis(forTestingPurposes.overrideHeartbeatCheckInterval / 4)
-                : Duration.ofSeconds(30);
+        if (forTestingPurposes != null && forTestingPurposes.overrideHeartbeatCheckInterval > 0) {
+            _heartbeatCheckInterval = Duration.ofMillis(forTestingPurposes.overrideHeartbeatCheckInterval / 4);
+        }
 
         TimerState timerState = new TimerState();
         timerState.parent = new WeakReference<>(this);
