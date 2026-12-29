@@ -21,7 +21,6 @@ import net.ravendb.client.util.ZstdInputStreamFactory;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
@@ -911,7 +910,7 @@ public class RequestExecutor implements CleanCloseable {
                         aggressiveCaching.set(callingTheadAggressiveCaching);
                         return send(chosenNode, command, sessionInfo, request);
                     } catch (IOException e) {
-                        throw ExceptionsUtils.unwrapException(e);
+                        throw new CompletionException(e);
                     } finally {
                         aggressiveCaching.set(aggressiveCacheOptionsToRestore);
                     }
@@ -940,9 +939,8 @@ public class RequestExecutor implements CleanCloseable {
 
                     return null;
                 } catch (ExecutionException e) {
-                    Throwable rootCause = ExceptionUtils.getRootCause(e);
-                    if (rootCause instanceof IOException) {
-                        throw (IOException) rootCause;
+                    if (e.getCause() instanceof IOException) {
+                        throw (IOException) e.getCause();
                     }
 
                     throw ExceptionsUtils.unwrapException(e);
@@ -1131,7 +1129,7 @@ public class RequestExecutor implements CleanCloseable {
     }
 
     @SuppressWarnings("ConstantConditions")
-    private <TResult> ClassicHttpResponse executeOnAllToFigureOutTheFastest(ServerNode chosenNode, RavenCommand<TResult> command) {
+    private <TResult> ClassicHttpResponse executeOnAllToFigureOutTheFastest(ServerNode chosenNode, RavenCommand<TResult> command) throws IOException {
         AtomicInteger numberOfFailedTasks = new AtomicInteger();
 
         CompletableFuture<IndexAndResponse> preferredTask = null;
@@ -1148,10 +1146,8 @@ public class RequestExecutor implements CleanCloseable {
                     HttpUriRequestBase request = createRequest(nodes.get(taskNumber), command);
                     setRequestHeaders(null, null, request);
                     return new IndexAndResponse(taskNumber, command.send(getHttpClient(), request));
-                } catch (Exception e){
-                    numberOfFailedTasks.incrementAndGet();
-                    tasks.set(taskNumber, null);
-                    throw new RuntimeException("Request execution failed", e);
+                } catch (Exception e) {
+                    throw new CompletionException(e);
                 }
             }, _executorService);
 
@@ -1174,7 +1170,7 @@ public class RequestExecutor implements CleanCloseable {
                 break;
             } catch (InterruptedException | ExecutionException e) {
                 for (int i = 0; i < nodes.size(); i++) {
-                    if (tasks.get(i).isCompletedExceptionally()) {
+                    if (tasks.get(i) != null && tasks.get(i).isCompletedExceptionally()) {
                         numberOfFailedTasks.incrementAndGet();
                         tasks.set(i, null);
                     }
@@ -1187,7 +1183,13 @@ public class RequestExecutor implements CleanCloseable {
 
         try {
             return preferredTask.get().response;
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            throw ExceptionsUtils.unwrapException(e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException) {
+                throw (IOException) e.getCause();
+            }
+
             throw ExceptionsUtils.unwrapException(e);
         }
     }

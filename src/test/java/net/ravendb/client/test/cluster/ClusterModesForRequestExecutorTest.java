@@ -13,6 +13,8 @@ import net.ravendb.client.infrastructure.entities.User;
 import net.ravendb.client.serverwide.DatabaseRecord;
 import net.ravendb.client.serverwide.commands.GetDatabaseTopologyCommand;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -264,6 +266,62 @@ public class ClusterModesForRequestExecutorTest extends ClusterTestBase {
                 try (IDocumentSession session = leaderStore.openSession()) {
                     session.query(User.class)
                             .whereStartsWith("name", "Jo");
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    public void fastest_node_should_fail_over_when_preferred_node_fails_during_speed_test(boolean withRequestTimeout) throws Exception {
+        try (ClusterController cluster = createRaftCluster(2)) {
+            String databaseName = getDatabaseName();
+            cluster.createDatabase(new DatabaseRecord(databaseName), 2, cluster.getInitialLeader().getUrl());
+
+            DocumentConventions conventions = new DocumentConventions();
+            conventions.setReadBalanceBehavior(ReadBalanceBehavior.FASTEST_NODE);
+            if (withRequestTimeout) {
+                conventions.setRequestTimeout(Duration.ofSeconds(30));
+            }
+
+            String[] urls = cluster.nodes.stream().map(ClusterNode::getUrl).toArray(String[]::new);
+
+            try (DocumentStore store = new DocumentStore(urls, databaseName)) {
+                store.setConventions(conventions);
+                store.initialize();
+
+                try (IDocumentSession session = store.openSession()) {
+                    User user = new User();
+                    user.setName("Jon Snow");
+                    session.store(user, "users/1");
+                    session.saveChanges();
+                }
+
+                for (ClusterNode node : cluster.nodes) {
+                    try (DocumentStore nodeStore = new DocumentStore(node.getUrl(), databaseName)) {
+                        nodeStore.getConventions().setDisableTopologyUpdates(true);
+                        nodeStore.initialize();
+
+                        assertThat(waitForDocument(User.class, nodeStore, "users/1"))
+                                .isTrue();
+                    }
+                }
+
+                RequestExecutor requestExecutor = store.getRequestExecutor();
+
+                assertThat(waitForValue(() -> requestExecutor.getTopologyNodes() != null ? requestExecutor.getTopologyNodes().size() : 0, 2))
+                        .isEqualTo(2);
+                assertThat(waitForValue(requestExecutor::inSpeedTestPhase, true))
+                        .isTrue();
+
+                cluster.disposeServer(requestExecutor.getFastestNode().currentNode.getClusterTag());
+
+                try (IDocumentSession session = store.openSession()) {
+                    User user = session.load(User.class, "users/1");
+                    assertThat(user)
+                            .isNotNull();
+                    assertThat(user.getName())
+                            .isEqualTo("Jon Snow");
                 }
             }
         }
