@@ -7,6 +7,7 @@ import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.bulkInsert.BulkInsertOptions;
 import net.ravendb.client.documents.operations.attachments.CloseableAttachmentResult;
+import net.ravendb.client.documents.operations.backups.CompressionLevel;
 import net.ravendb.client.documents.operations.attachments.PutAttachmentOperation;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.http.*;
@@ -20,11 +21,15 @@ import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpRequestInterceptor;
 import org.apache.hc.core5.http.HttpResponseInterceptor;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayInputStream;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -184,6 +189,44 @@ public class RequestExecutorCompressionTest extends RemoteTestBase {
         LoggedRequest bulkInsert = loggedRequests.stream().filter(x -> x.getUrl().contains("bulk_insert")).findFirst().orElse(null);
         assertThat(bulkInsert.getContentEncoding())
                 .isEqualTo(Constants.Headers.Encodings.ZSTD);
+    }
+
+    @ParameterizedTest
+    @MethodSource("compressionLevels")
+    public void canUseCompressionLevelInBulkInsert(HttpCompressionAlgorithm algorithm, CompressionLevel compressionLevel) throws Exception {
+        List<LoggedRequest> loggedRequests = canUseCompressionMethodInBulkInsert(algorithm, compressionLevel);
+        LoggedRequest bulkInsert = loggedRequests.stream().filter(x -> x.getUrl().contains("bulk_insert")).findFirst().orElse(null);
+        assertThat(bulkInsert)
+                .isNotNull();
+        assertThat(bulkInsert.getContentEncoding())
+                .isEqualTo(HttpCompressionAlgorithm.getContentEncoding(algorithm));
+    }
+
+    private static Stream<Arguments> compressionLevels() {
+        return Stream.of(HttpCompressionAlgorithm.values())
+                .flatMap(algorithm -> Stream.of(CompressionLevel.FASTEST, CompressionLevel.OPTIMAL, CompressionLevel.SMALLEST_SIZE)
+                        .map(level -> Arguments.of(algorithm, level)));
+    }
+
+    @Test
+    public void deprecatedUseCompressionShouldMapToCompressionLevel() {
+        BulkInsertOptions options = new BulkInsertOptions();
+        assertThat(options.getCompressionLevel())
+                .isEqualTo(CompressionLevel.NO_COMPRESSION);
+        assertThat(options.isUseCompression())
+                .isFalse();
+
+        options.setUseCompression(true);
+        assertThat(options.getCompressionLevel())
+                .isEqualTo(CompressionLevel.OPTIMAL);
+
+        options.setCompressionLevel(CompressionLevel.FASTEST);
+        assertThat(options.isUseCompression())
+                .isTrue();
+
+        options.setUseCompression(false);
+        assertThat(options.getCompressionLevel())
+                .isEqualTo(CompressionLevel.NO_COMPRESSION);
     }
 
     @Test
@@ -394,6 +437,10 @@ public class RequestExecutorCompressionTest extends RemoteTestBase {
     }
 
     private List<LoggedRequest> canUseCompressionMethodInBulkInsert(HttpCompressionAlgorithm algorithm) throws Exception {
+        return canUseCompressionMethodInBulkInsert(algorithm, algorithm != null ? CompressionLevel.OPTIMAL : CompressionLevel.NO_COMPRESSION);
+    }
+
+    private List<LoggedRequest> canUseCompressionMethodInBulkInsert(HttpCompressionAlgorithm algorithm, CompressionLevel compressionLevel) throws Exception {
         this.useHttpDecompression = false;
         this.useHttpCompression = algorithm != null;
         this.compressionAlgorithm = algorithm;
@@ -414,7 +461,7 @@ public class RequestExecutorCompressionTest extends RemoteTestBase {
 
         try (IDocumentStore store = getDocumentStore()) {
             BulkInsertOptions bulkInsertOptions = new BulkInsertOptions();
-            bulkInsertOptions.setUseCompression(algorithm != null);
+            bulkInsertOptions.setCompressionLevel(compressionLevel);
 
             try (CleanCloseable cleanCloseable = withRequestIntercept(requests)) {
                 try (BulkInsertOperation bulkInsert = store.bulkInsert(bulkInsertOptions)) {

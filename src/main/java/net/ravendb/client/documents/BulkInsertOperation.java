@@ -13,6 +13,7 @@ import net.ravendb.client.documents.commands.KillOperationCommand;
 import net.ravendb.client.documents.commands.batches.CommandType;
 import net.ravendb.client.documents.conventions.DocumentConventions;
 import net.ravendb.client.documents.identity.GenerateEntityIdOnTheClient;
+import net.ravendb.client.documents.operations.backups.CompressionLevel;
 import net.ravendb.client.documents.operations.BulkInsertObserver;
 import net.ravendb.client.documents.operations.BulkInsertProgress;
 import net.ravendb.client.documents.operations.GetOperationStateOperation;
@@ -84,6 +85,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         }
 
         private final HttpCompressionAlgorithm _compressionAlgorithm;
+        private final CompressionLevel _compressionLevel;
 
         private final BulkInsertStreamExposerContent _stream;
 
@@ -92,9 +94,10 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
         private String _requestNodeTag;
 
-        public BulkInsertCommand(long id, HttpCompressionAlgorithm compressionAlgorithm, BulkInsertStreamExposerContent stream, String nodeTag, boolean skipOverwriteIfUnchanged) {
+        public BulkInsertCommand(long id, HttpCompressionAlgorithm compressionAlgorithm, CompressionLevel compressionLevel, BulkInsertStreamExposerContent stream, String nodeTag, boolean skipOverwriteIfUnchanged) {
             super(ClassicHttpResponse.class);
             _compressionAlgorithm = compressionAlgorithm;
+            _compressionLevel = compressionLevel;
             _stream = stream;
             _id = id;
             this.selectedNodeTag = nodeTag;
@@ -128,9 +131,9 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             switch (_compressionAlgorithm) {
                 case Gzip:
-                    return new GzipSyncFlushCompressingEntity(entity);
+                    return new GzipSyncFlushCompressingEntity(entity, _compressionLevel);
                 case Zstd:
-                    return new ZstdCompressingEntity(entity);
+                    return new ZstdCompressingEntity(entity, _compressionLevel);
                 default:
                     throw new IllegalArgumentException("Invalid compression entity: " + _compressionAlgorithm);
             }
@@ -168,7 +171,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private final AtomicInteger _concurrentCheck = new AtomicInteger();
 
     private boolean _first = true;
-    private boolean useCompression;
+    private CompressionLevel compressionLevel;
 
     private CleanCloseable _unsubscribeChanges;
     private final List<EventHandler<BulkInsertOnProgressEventArgs>> _onProgress = new ArrayList<>();
@@ -196,7 +199,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             throwNoDatabase();
         }
 
-        this.useCompression = options != null ? options.isUseCompression() : false;
+        this.compressionLevel = ObjectUtils.firstNonNull(options != null ? options.getCompressionLevel() : null, CompressionLevel.NO_COMPRESSION);
 
         this.attachmentsOperation = new AttachmentsBulkInsertOperation(this);
         _options = ObjectUtils.firstNonNull(options, new BulkInsertOptions());
@@ -328,12 +331,36 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         this._onProgress.remove(handler);
     }
 
-    public boolean isUseCompression() {
-        return useCompression;
+    /**
+     * @return compression level of the bulk insert request
+     */
+    public CompressionLevel getCompressionLevel() {
+        return compressionLevel;
     }
 
+    /**
+     * @param compressionLevel compression level of the bulk insert request, NO_COMPRESSION disables compression. Has no effect once the request was started.
+     */
+    public void setCompressionLevel(CompressionLevel compressionLevel) {
+        this.compressionLevel = compressionLevel;
+    }
+
+    /**
+     * @return true if the compression level is other than NO_COMPRESSION
+     * @deprecated use {@link #getCompressionLevel()} instead
+     */
+    @Deprecated
+    public boolean isUseCompression() {
+        return compressionLevel != null && compressionLevel != CompressionLevel.NO_COMPRESSION;
+    }
+
+    /**
+     * @param useCompression true sets the compression level to OPTIMAL, false to NO_COMPRESSION
+     * @deprecated use {@link #setCompressionLevel(CompressionLevel)} instead
+     */
+    @Deprecated
     public void setUseCompression(boolean useCompression) {
-        this.useCompression = useCompression;
+        this.compressionLevel = useCompression ? CompressionLevel.OPTIMAL : CompressionLevel.NO_COMPRESSION;
     }
 
 
@@ -548,7 +575,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     protected void ensureStream() {
         try {
-            BulkInsertCommand bulkCommand = new BulkInsertCommand(_operationId, useCompression ? _conventions.getHttpCompressionAlgorithm() : null, _writer.streamExposer, _nodeTag, _options.isSkipOverwriteIfUnchanged());
+            BulkInsertCommand bulkCommand = new BulkInsertCommand(_operationId, compressionLevel != null && compressionLevel != CompressionLevel.NO_COMPRESSION ? _conventions.getHttpCompressionAlgorithm() : null, compressionLevel, _writer.streamExposer, _nodeTag, _options.isSkipOverwriteIfUnchanged());
 
             _bulkInsertExecuteTask = CompletableFuture.supplyAsync(() -> {
                 try {
