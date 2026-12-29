@@ -307,6 +307,27 @@ public class BulkInsertsTest extends RemoteTestBase {
         }
     }
 
+    @Test
+    public void closeShouldThrowTheBulkInsertRequestErrorAsTheCause() throws Exception {
+        try (DocumentStore store = getDocumentStore()) {
+            store.getRequestExecutor().addOnBeforeRequestListener((sender, event) -> {
+                if (event.getUrl().contains("/bulk_insert")) {
+                    throw new IllegalStateException("request failed before sending");
+                }
+            });
+
+            BulkInsertOperation bulkInsert = store.bulkInsert();
+            assertThatThrownBy(() -> bulkInsert.store(new FooBar(), "foobars/1"))
+                    .isNotNull();
+
+            assertThatThrownBy(bulkInsert::close)
+                    .isExactlyInstanceOf(BulkInsertAbortedException.class)
+                    .satisfies(e -> assertThat(e.getCause())
+                            .isNotInstanceOf(ExecutionException.class)
+                            .isNotNull());
+        }
+    }
+
     private static void waitUntilWaiting(Thread thread) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 30_000;
         while (thread.getState() != Thread.State.WAITING) {

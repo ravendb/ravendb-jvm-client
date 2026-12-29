@@ -1,6 +1,7 @@
 package net.ravendb.client.documents.bulkInsert;
 
 import net.ravendb.client.exceptions.documents.bulkinsert.BulkInsertAbortedException;
+import net.ravendb.client.primitives.ExceptionsUtils;
 import org.apache.commons.lang3.ObjectUtils;
 
 import java.util.concurrent.CompletableFuture;
@@ -27,7 +28,7 @@ public abstract class BulkInsertOperationBase<T> {
             try {
                 _bulkInsertExecuteTask.get();
             } catch (ExecutionException | InterruptedException e) {
-                throwBulkInsertAborted(e, null);
+                throwBulkInsertAborted(ExceptionsUtils.unwrapException(e), null);
             }
         }
     }

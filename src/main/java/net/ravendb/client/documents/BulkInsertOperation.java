@@ -612,7 +612,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 try {
                     _bulkInsertExecuteTask.get();
                 } catch (Exception e) {
-                    throwBulkInsertAborted(e, flushEx);
+                    throwBulkInsertAborted(ExceptionsUtils.unwrapException(e), flushEx);
                 }
             }
 
