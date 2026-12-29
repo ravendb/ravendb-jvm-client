@@ -228,7 +228,7 @@ public class BulkInsertsTest extends RemoteTestBase {
     }
 
     @Test
-    public void storeWaitingForTheStreamLockShouldThrowWhenTheBulkInsertIsClosed() throws Exception {
+    public void storeWaitingForTheStreamLockBeforeCloseShouldBeWritten() throws Exception {
         CountDownLatch inHeartbeat = new CountDownLatch(1);
         CountDownLatch releaseHeartbeat = new CountDownLatch(1);
 
@@ -245,6 +245,7 @@ public class BulkInsertsTest extends RemoteTestBase {
 
         try (IDocumentStore store = getDocumentStore()) {
             CompletableFuture<Void> storeTask = new CompletableFuture<>();
+            CompletableFuture<Void> closeTask = new CompletableFuture<>();
             BulkInsertOperation bulkInsert = testing.bulkInsert(store, null);
             try {
                 assertThat(inHeartbeat.await(30, TimeUnit.SECONDS))
@@ -265,7 +266,9 @@ public class BulkInsertsTest extends RemoteTestBase {
                 Thread closeThread = new Thread(() -> {
                     try {
                         bulkInsert.close();
-                    } catch (Throwable ignored) {
+                        closeTask.complete(null);
+                    } catch (Throwable e) {
+                        closeTask.completeExceptionally(e);
                     }
                 });
                 closeThread.setDaemon(true);
@@ -275,9 +278,13 @@ public class BulkInsertsTest extends RemoteTestBase {
                 releaseHeartbeat.countDown();
             }
 
-            assertThatThrownBy(() -> storeTask.get(30, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class)
-                    .hasCauseInstanceOf(IllegalStateException.class);
+            storeTask.get(30, TimeUnit.SECONDS);
+            closeTask.get(30, TimeUnit.SECONDS);
+
+            try (IDocumentSession session = store.openSession()) {
+                assertThat(session.load(FooBar.class, "foobars/1"))
+                        .isNotNull();
+            }
         }
     }
 

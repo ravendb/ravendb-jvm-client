@@ -258,19 +258,11 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             return;
         }
 
-        try {
-            if (!_streamLock.tryAcquire(0, TimeUnit.SECONDS)) {
-                return; // if locked we are already writing
-            }
-        } catch (InterruptedException e) {
-            throw new IllegalStateException("Unable to acquire lock");
+        if (_disposed || !_streamLock.tryAcquire()) {
+            return; // if locked we are already writing
         }
 
         try {
-            if (_disposed) {
-                return;
-            }
-
             executeBeforeStore();
             endPreviousCommandIfNeeded();
             invokeTestingHook(t -> t.onSendHeartBeatDoBulkStore);
@@ -289,8 +281,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             flushIfNeeded(true);
 
             invokeTestingHook(t -> t.onSendHeartBeatAfterFlush);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        } catch (Exception ignored) {
         } finally {
             _streamLock.release();
         }
@@ -496,12 +487,12 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     }
 
     private CleanCloseable concurrencyCheck() {
-        if (_disposed) {
-            throw new IllegalStateException("The bulk insert operation has already been disposed and cannot be used");
-        }
-
         if (!_concurrentCheck.compareAndSet(0, 1)) {
             throw new BulkInsertInvalidOperationException("Bulk Insert store methods cannot be executed concurrently.");
+        }
+
+        if (_disposed) {
+            throw new IllegalStateException("The bulk insert operation has already been disposed and cannot be used");
         }
 
         try {
@@ -510,13 +501,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
             throw new IllegalStateException("Unable to acquire lock");
         }
 
-        ReleaseStream releaseStream = new ReleaseStream(this);
-        if (_disposed) {
-            releaseStream.close();
-            throw new IllegalStateException("The bulk insert operation has already been disposed and cannot be used");
-        }
-
-        return releaseStream;
+        return new ReleaseStream(this);
     }
 
     private void endPreviousCommandIfNeeded() {
@@ -587,7 +572,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 return null;
             }, _executorService);
 
-            // we handle compression
             _writer.ensureStream();
         } catch (Exception e) {
             throw new RavenException("Unable to open bulk insert stream ", e);
@@ -620,9 +604,6 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
     @Override
     public void close() {
-        _disposed = true;
-        boolean streamLockTaken = false;
-
         try {
             if (_writer.streamExposer.isDone()) {
                 return;
@@ -632,10 +613,8 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             Exception flushEx = null;
 
-
             try {
                 _streamLock.acquire();
-                streamLockTaken = true;
                 _writer.close();
             } catch (Exception e) {
                 flushEx = e;
@@ -660,13 +639,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
                 _unsubscribeChanges.close();
             }
         } finally {
-            if (_timer != null) {
-                _timer.close();
-            }
-
-            if (streamLockTaken) {
-                _streamLock.release();
-            }
+            _disposed = true;
         }
     }
 
