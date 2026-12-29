@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class BulkInsertWriterTest {
 
@@ -91,6 +93,35 @@ public class BulkInsertWriterTest {
 
         assertThat(new String(send(HttpCompressionAlgorithm.Gzip, CompressionLevel.NO_COMPRESSION, text), StandardCharsets.UTF_8))
                 .isEqualTo("[" + text + "]");
+    }
+
+    @Test
+    public void requestStreamErrorShouldBeThrownAsIs() throws Exception {
+        IOException error = new IOException("request stream failed");
+        OutputStream request = new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw error;
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                throw error;
+            }
+        };
+
+        BulkInsertWriter writer = new BulkInsertWriter(executorService);
+        writer.initialize();
+        writer.streamExposer.outputStream.complete(request);
+        writer.ensureStream(HttpCompressionAlgorithm.Gzip, CompressionLevel.NO_COMPRESSION);
+
+        writer.write("{}");
+        writer.flushIfNeeded(true);
+
+        assertThatThrownBy(() -> writer.flushIfNeeded(true))
+                .isSameAs(error);
+        assertThatThrownBy(writer::close)
+                .isSameAs(error);
     }
 
     private static BulkInsertWriter createWriter(RequestStream request, HttpCompressionAlgorithm algorithm, CompressionLevel level) throws Exception {

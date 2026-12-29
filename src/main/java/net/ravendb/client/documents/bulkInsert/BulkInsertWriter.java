@@ -43,11 +43,7 @@ public class BulkInsertWriter extends BulkInsertWriterBase {
 
     @Override
     public void close() throws IOException {
-        try {
-            _currentWriteStream.flush();
-            super.close();
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        _currentWriteStream.flush();
+        super.close();
     }
 }

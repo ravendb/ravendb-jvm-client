@@ -5,12 +5,14 @@ import com.github.luben.zstd.ZstdOutputStream;
 import net.ravendb.client.documents.BulkInsertOperation;
 import net.ravendb.client.documents.operations.backups.CompressionLevel;
 import net.ravendb.client.http.HttpCompressionAlgorithm;
+import net.ravendb.client.primitives.ExceptionsUtils;
 import org.apache.commons.io.output.CloseShieldOutputStream;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.zip.Deflater;
@@ -22,7 +24,7 @@ public abstract class BulkInsertWriterBase implements Closeable {
 
     protected final int _maxSizeInBuffer = 1024 * 1024;
 
-    private static final int GZIP_BUFFER_SIZE = 64 * 1024;
+    private static final int GZIP_BUFFER_SIZE = 8 * 1024;
 
     private CompletableFuture<Void> _asyncWrite = CompletableFuture.completedFuture(null);
 
@@ -80,7 +82,7 @@ public abstract class BulkInsertWriterBase implements Closeable {
 
     public boolean flushIfNeeded(boolean force) throws IOException, ExecutionException, InterruptedException {
         if (_memoryBuffer.size() > _maxSizeInBuffer || _asyncWrite.isDone() || force) {
-            _asyncWrite.get();
+            waitForAsyncWrite();
 
             Writer tmp = _currentWriteStream;
             _currentWriteStream = _backgroundWriteStream;
@@ -103,6 +105,22 @@ public abstract class BulkInsertWriterBase implements Closeable {
         return false;
     }
 
+    private void waitForAsyncWrite() throws IOException, InterruptedException, ExecutionException {
+        try {
+            _asyncWrite.get();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException) {
+                throw (IOException) e.getCause();
+            }
+
+            if (e.getCause() instanceof RuntimeException) {
+                throw (RuntimeException) e.getCause();
+            }
+
+            throw e;
+        }
+    }
+
     private void updateFlushTime() {
         _lastFlushToStream = new Date();
     }
@@ -123,7 +141,7 @@ public abstract class BulkInsertWriterBase implements Closeable {
                 }
 
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                throw new CompletionException(e);
             }
             return null;
         }, _executorService);
@@ -200,9 +218,9 @@ public abstract class BulkInsertWriterBase implements Closeable {
                 _currentWriteStream.flush();
 
                 try {
-                    _asyncWrite.get();
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
+                    waitForAsyncWrite();
+                } catch (InterruptedException | ExecutionException e) {
+                    throw ExceptionsUtils.unwrapException(e);
                 }
 
                 byte[] buffer = _memoryBuffer.toByteArray();
