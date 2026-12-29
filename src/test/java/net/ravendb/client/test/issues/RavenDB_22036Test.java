@@ -5,110 +5,202 @@ import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.indexes.IndexDefinition;
 import net.ravendb.client.documents.indexes.IndexResetMode;
-import net.ravendb.client.documents.operations.indexes.GetIndexNamesOperation;
-import net.ravendb.client.documents.operations.indexes.PutIndexesOperation;
-import net.ravendb.client.documents.operations.indexes.ResetIndexOperation;
-import net.ravendb.client.documents.operations.indexes.StartIndexingOperation;
-import net.ravendb.client.documents.operations.indexes.StopIndexingOperation;
+import net.ravendb.client.documents.indexes.IndexType;
+import net.ravendb.client.documents.operations.indexes.*;
+import net.ravendb.client.exceptions.RavenException;
+import net.ravendb.client.serverwide.DatabaseRecord;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class RavenDB_22036Test extends RemoteTestBase {
 
     private static final String INDEX_NAME = "Users/ByName";
-    private static final String REPLACEMENT_NAME = Constants.Documents.Indexing.SIDE_BY_SIDE_INDEX_NAME_PREFIX + INDEX_NAME;
+    private static final String REPLACEMENT_INDEX_NAME = Constants.Documents.Indexing.SIDE_BY_SIDE_INDEX_NAME_PREFIX + INDEX_NAME;
 
-    private static void putIndexAndStopIndexing(IDocumentStore store) {
-        IndexDefinition definition = new IndexDefinition();
-        definition.setName(INDEX_NAME);
-        definition.setMaps(Collections.singleton("from user in docs.Users select new { user.FirstName }"));
-        store.maintenance().send(new PutIndexesOperation(definition));
+    private Consumer<DatabaseRecord> customize = null;
 
-        store.maintenance().send(new StopIndexingOperation());
-    }
-
-    private static List<String> indexNames(IDocumentStore store) {
-        return Arrays.asList(store.maintenance().send(new GetIndexNamesOperation(0, Integer.MAX_VALUE)));
-    }
-
-    private static void resumeIndexingAndAssertOnlyTheOriginalIsLeft(IDocumentStore store) {
-        store.maintenance().send(new StartIndexingOperation());
-        waitForIndexing(store);
-
-        assertThat(indexNames(store)).containsExactly(INDEX_NAME);
+    @Override
+    protected void customizeDbRecord(DatabaseRecord dbRecord) {
+        if (customize != null) {
+            customize.accept(dbRecord);
+        }
     }
 
     @Test
-    public void sideBySideIndexIsCreatedOnResetSideBySide() throws Exception {
+    public void testIfSideBySideIndexIsCreatedOnResetSideBySide() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putIndexAndStopIndexing(store);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
 
-            assertThat(indexNames(store)).containsExactlyInAnyOrder(INDEX_NAME, REPLACEMENT_NAME);
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
 
-            resumeIndexingAndAssertOnlyTheOriginalIsLeft(store);
+            startIndexingAndWait(store);
+
+            assertIndexNamesCount(store, 1);
         }
     }
 
     @Test
-    public void sideBySideIndexIsNotCreatedOnResetInPlace() throws Exception {
+    public void testIfSideBySideIndexIsNotCreatedOnResetInPlace() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putIndexAndStopIndexing(store);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.IN_PLACE));
 
-            assertThat(indexNames(store)).containsExactly(INDEX_NAME);
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
 
-            resumeIndexingAndAssertOnlyTheOriginalIsLeft(store);
+            startIndexingAndWait(store);
+
+            assertIndexNamesCount(store, 1);
         }
     }
 
     @Test
-    public void consecutiveSideBySideResets() throws Exception {
+    public void testConsecutiveSideBySideResets() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putIndexAndStopIndexing(store);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
-            assertThat(indexNames(store)).containsExactlyInAnyOrder(INDEX_NAME, REPLACEMENT_NAME);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
-            assertThat(indexNames(store)).containsExactlyInAnyOrder(INDEX_NAME, REPLACEMENT_NAME);
 
-            resumeIndexingAndAssertOnlyTheOriginalIsLeft(store);
+            assertIndexNamesCount(store, 2);
+
+            startIndexingAndWait(store);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
         }
     }
 
     @Test
-    public void resetIndexOperationWithoutIndexResetModeResetsInPlace() throws Exception {
+    public void testResetIndexOperationWithoutIndexResetModeParam() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putIndexAndStopIndexing(store);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME));
 
-            assertThat(indexNames(store)).containsExactly(INDEX_NAME);
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
 
-            resumeIndexingAndAssertOnlyTheOriginalIsLeft(store);
+            startIndexingAndWait(store);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
         }
     }
 
     @Test
-    public void inPlaceResetOnIndexWithRunningSideBySide() throws Exception {
+    public void testResetIndexOperationWithConfigurationOption() throws Exception {
+        customize = record -> record.getSettings().put("Indexing.ResetMode", "SideBySide");
+
+        try (IDocumentStore store = getDocumentStore()) {
+            putIndexAndStopIndexing(store);
+
+            store.maintenance().send(new ResetIndexOperation(INDEX_NAME));
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
+
+            startIndexingAndWait(store);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
+        } finally {
+            customize = null;
+        }
+    }
+
+    @Test
+    public void testInPlaceResetOnIndexWithRunningSideBySide() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             putIndexAndStopIndexing(store);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
-            assertThat(indexNames(store)).containsExactlyInAnyOrder(INDEX_NAME, REPLACEMENT_NAME);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
 
             store.maintenance().send(new ResetIndexOperation(INDEX_NAME));
-            assertThat(indexNames(store)).containsExactlyInAnyOrder(INDEX_NAME, REPLACEMENT_NAME);
 
-            resumeIndexingAndAssertOnlyTheOriginalIsLeft(store);
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
+
+            startIndexingAndWait(store);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
         }
+    }
+
+    @Test
+    public void testInPlaceResetOfRunningSideBySideIndex() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            putIndexAndStopIndexing(store);
+
+            store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
+
+            store.maintenance().send(new ResetIndexOperation(REPLACEMENT_INDEX_NAME));
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
+
+            startIndexingAndWait(store);
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNull();
+            assertIndexNamesCount(store, 1);
+        }
+    }
+
+    @Test
+    public void testSideBySideResetOfRunningSideBySideIndex() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            putIndexAndStopIndexing(store);
+
+            store.maintenance().send(new ResetIndexOperation(INDEX_NAME, IndexResetMode.SIDE_BY_SIDE));
+
+            assertThat(store.maintenance().send(new GetIndexOperation(REPLACEMENT_INDEX_NAME))).isNotNull();
+            assertIndexNamesCount(store, 2);
+
+            assertThatThrownBy(() -> store.maintenance().send(new ResetIndexOperation(REPLACEMENT_INDEX_NAME, IndexResetMode.SIDE_BY_SIDE)))
+                    .isInstanceOf(RavenException.class)
+                    .hasMessageContaining("Index " + REPLACEMENT_INDEX_NAME + " is already a side-by-side running index.");
+        }
+    }
+
+    private static void putIndexAndStopIndexing(IDocumentStore store) {
+        IndexDefinition indexDefinition = new IndexDefinition();
+        indexDefinition.setMaps(Collections.singleton("from user in docs.Users select new { user.FirstName }"));
+        indexDefinition.setType(IndexType.MAP);
+        indexDefinition.setName(INDEX_NAME);
+
+        store.maintenance().send(new PutIndexesOperation(indexDefinition));
+
+        store.maintenance().send(new StopIndexingOperation());
+    }
+
+    private void startIndexingAndWait(IDocumentStore store) {
+        store.maintenance().send(new StartIndexingOperation());
+
+        waitForIndexing(store);
+    }
+
+    private static void assertIndexNamesCount(IDocumentStore store, int expected) {
+        assertThat(store.maintenance().send(new GetIndexNamesOperation(0, Integer.MAX_VALUE)))
+                .hasSize(expected);
     }
 }

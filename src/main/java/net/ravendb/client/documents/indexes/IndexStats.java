@@ -4,6 +4,7 @@ import net.ravendb.client.documents.dataArchival.ArchivedDataProcessingBehavior;
 
 import java.util.Date;
 import java.util.Map;
+import java.util.Set;
 
 public class IndexStats {
 
@@ -39,6 +40,7 @@ public class IndexStats {
     private int errorsCount;
     private IndexSourceType sourceType;
     private boolean isTestIndex;
+    private Set<String> referencedCollections;
 
 
     /**
@@ -497,9 +499,24 @@ public class IndexStats {
         this.sourceType = sourceType;
     }
 
+    /**
+     * @return Returns the names of referenced collections.
+     */
+    public Set<String> getReferencedCollections() {
+        return referencedCollections;
+    }
+
+    /**
+     * @param referencedCollections Sets the names of referenced collections.
+     */
+    public void setReferencedCollections(Set<String> referencedCollections) {
+        this.referencedCollections = referencedCollections;
+    }
+
     public static class CollectionStats {
         private long lastProcessedDocumentEtag;
         private long lastProcessedTombstoneEtag;
+        private long lastProcessedTimeSeriesDeletedRangeEtag;
         private long documentLag;
         private long tombstoneLag;
 
@@ -522,6 +539,14 @@ public class IndexStats {
 
         public void setLastProcessedTombstoneEtag(long lastProcessedTombstoneEtag) {
             this.lastProcessedTombstoneEtag = lastProcessedTombstoneEtag;
+        }
+
+        public long getLastProcessedTimeSeriesDeletedRangeEtag() {
+            return lastProcessedTimeSeriesDeletedRangeEtag;
+        }
+
+        public void setLastProcessedTimeSeriesDeletedRangeEtag(long lastProcessedTimeSeriesDeletedRangeEtag) {
+            this.lastProcessedTimeSeriesDeletedRangeEtag = lastProcessedTimeSeriesDeletedRangeEtag;
         }
 
         public long getDocumentLag() {
