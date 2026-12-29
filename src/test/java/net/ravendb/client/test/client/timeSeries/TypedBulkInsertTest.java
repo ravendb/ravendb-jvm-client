@@ -4,19 +4,30 @@ import net.ravendb.client.RavenTestHelper;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.BulkInsertOperation;
 import net.ravendb.client.documents.IDocumentStore;
+import net.ravendb.client.documents.operations.attachments.AttachmentIteratorResult;
+import net.ravendb.client.documents.operations.attachments.AttachmentRequest;
+import net.ravendb.client.documents.operations.attachments.CloseableAttachmentsResult;
+import net.ravendb.client.documents.operations.counters.CountersDetail;
+import net.ravendb.client.documents.operations.counters.GetCountersOperation;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.documents.session.timeSeries.TimeSeriesEntry;
 import net.ravendb.client.documents.session.timeSeries.TypedTimeSeriesEntry;
+import net.ravendb.client.exceptions.BulkInsertInvalidOperationException;
 import net.ravendb.client.infrastructure.entities.User;
+import net.ravendb.client.test.client.attachments.AttachmentsStreamTest;
 import org.apache.commons.lang3.time.DateUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.Date;
-import java.util.List;
+import java.io.ByteArrayInputStream;
+import java.util.*;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-public class TypedBulkInsert extends RemoteTestBase {
+public class TypedBulkInsertTest extends RemoteTestBase {
 
     @Test
     public <TValues> void canCreateSimpleTimeSeries() throws Exception {
@@ -303,6 +314,116 @@ public class TypedBulkInsert extends RemoteTestBase {
     }
 
     @Test
+    public void canStoreLargeNumberOfValues() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            String documentId = "users/ayende";
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = new User();
+                user.setName("Oren");
+                session.store(user, documentId);
+                session.saveChanges();
+            }
+
+            int offset = 0;
+
+            for (int i = 0; i < 10; i++) {
+                try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
+                        for (int j = 0; j < 1000; j++) {
+                            timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset++), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                        }
+                    }
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
+                        .get(null, null);
+
+                assertThat(vals)
+                        .hasSize(10_000);
+
+                for (int i = 0; i < 10_000; i++) {
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, i));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(1 + i);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void canStoreValuesOutOfOrder() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            String documentId = "users/ayende";
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = new User();
+                user.setName("Oren");
+                session.store(user, documentId);
+                session.saveChanges();
+            }
+
+            final int retries = 1000;
+
+            int offset = 0;
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
+                    for (int j = 0; j < retries; j++) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                        offset += 5;
+                    }
+                }
+            }
+
+            offset = 1;
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
+                    for (int j = 0; j < retries; j++) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                        offset += 5;
+                    }
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
+                        .get(null, null);
+
+                assertThat(vals)
+                        .hasSize(2 * retries);
+
+                offset = 0;
+                for (int i = 0; i < retries; i++) {
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, offset));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(offset);
+
+                    offset++;
+                    i++;
+
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, offset));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(offset);
+
+                    offset += 4;
+                }
+            }
+        }
+    }
+
+    @Test
     public void canGetTimeSeriesNames() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             String documentId1 = "users/karmel";
@@ -357,6 +478,344 @@ public class TypedBulkInsert extends RemoteTestBase {
                         .isEqualTo("heartrate");
                 assertThat(tsNames.get(1))
                         .isEqualTo("nasdaq");
+            }
+        }
+    }
+
+    @Test
+    public void canGetTimeSeriesNames2() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            String documentId = "users/ayende";
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = new User();
+                user.setName("Oren");
+                session.store(user, documentId);
+                session.saveChanges();
+            }
+
+            int offset = 0;
+
+            for (int i = 0; i < 100; i++) {
+                try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
+                        for (int j = 0; j < 1000; j++) {
+                            timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset++), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                        }
+                    }
+                }
+            }
+
+            offset = 0;
+
+            for (int i = 0; i < 100; i++) {
+                try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Pulse")) {
+                        for (int j = 0; j < 1000; j++) {
+                            timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset++), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                        }
+                    }
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
+                        .get(null, null);
+                assertThat(vals)
+                        .hasSize(100_000);
+
+                for (int i = 0; i < 100_000; i++) {
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, i));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(1 + i);
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Pulse")
+                        .get(null, null);
+                assertThat(vals)
+                        .hasSize(100_000);
+
+                for (int i = 0; i < 100_000; i++) {
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, i));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(1 + i);
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = session.load(User.class, "users/ayende");
+                List<String> tsNames = session.advanced().getTimeSeriesFor(user);
+                assertThat(tsNames)
+                        .hasSize(2);
+
+                // should be sorted
+                assertThat(tsNames.get(0))
+                        .isEqualTo("Heartrate");
+                assertThat(tsNames.get(1))
+                        .isEqualTo("Pulse");
+            }
+        }
+    }
+
+    @Test
+    public void documentsChangeVectorShouldBeUpdatedAfterAddingNewTimeSeries() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                for (int i = 1; i <= 5; i++) {
+                    String id = "users/" + i;
+                    User user = new User();
+                    user.setName("Oren");
+                    bulkInsert.store(user, id);
+
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, id, "Heartrate")) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
+                    }
+                }
+            }
+
+            List<String> cvs = new ArrayList<>();
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                for (int i = 1; i <= 5; i++) {
+                    String id = "users/" + i;
+                    User user = new User();
+                    user.setName("Oren");
+                    bulkInsert.store(user, id);
+
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, id, "Heartrate")) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
+                    }
+                }
+            }
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert();
+                 IDocumentSession session = store.openSession()) {
+                for (int i = 2; i < 5; i++) {
+                    String id = "users/" + i;
+                    User u = session.load(User.class, id);
+                    String cv = session.advanced().getChangeVectorFor(u);
+                    cvs.add(cv);
+
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.StockPrice> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, id, "Nasdaq")) {
+                        TimeSeriesTypedSessionTest.StockPrice stockPrice = new TimeSeriesTypedSessionTest.StockPrice();
+                        stockPrice.setHigh(4012.5d);
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), stockPrice, "web");
+                    }
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                for (int i = 2; i < 5; i++) {
+                    User u = session.load(User.class, "users/" + i);
+                    String cv = session.advanced().getChangeVectorFor(u);
+                    String oldCv = cvs.get(i - 2);
+
+                    assertThat(RavenTestHelper.isChangeVectorUpdate(cv, oldCv))
+                            .isTrue();
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 128, 1024, 10 * 1024, 100 * 1024 })
+    public void canAppendALotOfTimeSeries(int numberOfMeasures) throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            String documentId = "users/ayende";
+
+            int offset = 0;
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                User user = new User();
+                user.setName("Oren");
+                bulkInsert.store(user, documentId);
+
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
+                    for (int j = 0; j < numberOfMeasures; j++) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, offset++), TimeSeriesTypedSessionTest.HeartRateMeasure.create(offset), "watches/fitbit");
+                    }
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
+                        .get(null, null);
+                assertThat(vals)
+                        .hasSize(numberOfMeasures);
+
+                for (int i = 0; i < numberOfMeasures; i++) {
+                    assertThat(vals[i].getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, i));
+                    assertThat(vals[i].getValue().getHeartRate())
+                            .isEqualTo(1 + i);
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = session.load(User.class, "users/ayende");
+                List<String> tsNames = session.advanced().getTimeSeriesFor(user);
+                assertThat(tsNames)
+                        .hasSize(1);
+
+                assertThat(tsNames.get(0))
+                        .isEqualTo("Heartrate");
+            }
+        }
+    }
+
+    @Test
+    public void errorHandling() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            String documentId = "users/ayende";
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                User user = new User();
+                user.setName("Oren");
+                bulkInsert.store(user, documentId);
+
+                try (BulkInsertOperation.TimeSeriesBulkInsert timeSeriesBulkInsert = bulkInsert.timeSeriesFor(documentId, "Heartrate")) {
+                    timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), 59d, "watches/fitbit");
+
+                    String errorMessage = "There is an already running time series operation, did you forget to close it?";
+
+                    assertThatThrownBy(() -> {
+                        User user1 = new User();
+                        user1.setName("Oren");
+                        bulkInsert.store(user1, documentId);
+                    })
+                            .isExactlyInstanceOf(BulkInsertInvalidOperationException.class)
+                            .hasMessage(errorMessage);
+
+                    assertThatThrownBy(() -> bulkInsert.countersFor("test").increment("1", 1))
+                            .isExactlyInstanceOf(BulkInsertInvalidOperationException.class)
+                            .hasMessage(errorMessage);
+
+                    assertThatThrownBy(() -> bulkInsert.timeSeriesFor(documentId, "Pulse"))
+                            .isExactlyInstanceOf(BulkInsertInvalidOperationException.class)
+                            .hasMessage(errorMessage);
+
+                    assertThatThrownBy(() -> bulkInsert.timeSeriesFor(documentId, "Heartrate"))
+                            .isExactlyInstanceOf(BulkInsertInvalidOperationException.class)
+                            .hasMessage(errorMessage);
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "Heartrate")
+                        .get(null, null);
+
+                assertThat(vals)
+                        .hasSize(1);
+                assertThat(vals[0].getValues())
+                        .isEqualTo(new double[] { 59 });
+                assertThat(vals[0].getTag())
+                        .isEqualTo("watches/fitbit");
+                assertThat(vals[0].getTimestamp())
+                        .isEqualTo(DateUtils.addMinutes(baseline, 1));
+            }
+        }
+    }
+
+    @Test
+    public void canHaveBulkInsertWithDocumentsAndAttachmentAndCountersAndTypedTimeSeries() throws Exception {
+        int count = 100;
+        int size = 64 * 1024;
+
+        try (IDocumentStore store = getDocumentStore()) {
+            Date baseline = RavenTestHelper.utcToday();
+            Map<String, Map<String, byte[]>> streams = new HashMap<>();
+            Map<String, String> counters = new HashMap<>();
+            Map<String, BulkInsertOperation.AttachmentsBulkInsert> bulks = new HashMap<>();
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                for (int i = 0; i < count; i++) {
+                    String id = "name/" + i;
+                    streams.put(id, new HashMap<>());
+
+                    // insert Documents
+                    User user = new User();
+                    user.setName("Name_" + i);
+                    bulkInsert.store(user, id);
+
+                    bulks.put(id, bulkInsert.attachmentsFor(id));
+                }
+
+                for (Map.Entry<String, BulkInsertOperation.AttachmentsBulkInsert> bulk : bulks.entrySet()) {
+                    Random rnd = new Random();
+                    byte[] bArr = new byte[size];
+                    rnd.nextBytes(bArr);
+                    String name = bulk.getKey() + "_" + rnd.nextInt(100);
+
+                    // insert Attachments
+                    bulk.getValue().store(name, bArr);
+
+                    streams.get(bulk.getKey()).put(name, bArr);
+
+                    // insert Counters
+                    bulkInsert.countersFor(bulk.getKey()).increment(name);
+                    counters.put(bulk.getKey(), name);
+
+                    // insert Time Series
+                    try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
+                                 = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, bulk.getKey(), "HeartRate")) {
+                        timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitBit");
+                    }
+                }
+            }
+
+            for (String id : streams.keySet()) {
+                try (IDocumentSession session = store.openSession()) {
+                    TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] timeSeriesVals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, id, "HeartRate")
+                            .get(null, null);
+
+                    assertThat(timeSeriesVals)
+                            .isNotEmpty();
+                    TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesVal = timeSeriesVals[0];
+                    assertThat(timeSeriesVal.getValue().getHeartRate())
+                            .isEqualTo(59);
+                    assertThat(timeSeriesVal.getTag())
+                            .isEqualTo("watches/fitBit");
+                    assertThat(timeSeriesVal.getTimestamp())
+                            .isEqualTo(DateUtils.addMinutes(baseline, 1));
+
+                    List<AttachmentRequest> attachmentNames = streams.get(id)
+                            .keySet()
+                            .stream()
+                            .map(x -> new AttachmentRequest(id, x))
+                            .collect(Collectors.toList());
+                    try (CloseableAttachmentsResult attachmentsResult = session.advanced().attachments().get(attachmentNames)) {
+                        assertThat(attachmentsResult.hasNext())
+                                .isTrue();
+                        while (attachmentsResult.hasNext()) {
+                            AttachmentIteratorResult item = attachmentsResult.next();
+                            assertThat(item)
+                                    .isNotNull();
+                            assertThat(AttachmentsStreamTest.compareStreams(item.getStream(),
+                                    new ByteArrayInputStream(streams.get(id).get(item.getDetails().getName()))))
+                                    .isTrue();
+                        }
+                    }
+                }
+
+                CountersDetail counterDetails = store.operations()
+                        .send(new GetCountersOperation(id, new String[] { counters.get(id) }));
+                assertThat(counterDetails.getCounters().get(0).getTotalValue())
+                        .isEqualTo(1);
             }
         }
     }

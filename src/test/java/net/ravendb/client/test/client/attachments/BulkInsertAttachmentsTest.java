@@ -1,10 +1,12 @@
 package net.ravendb.client.test.client.attachments;
 
+import net.ravendb.client.RavenTestHelper;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.BulkInsertOperation;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.operations.attachments.AttachmentIteratorResult;
 import net.ravendb.client.documents.operations.attachments.AttachmentRequest;
+import net.ravendb.client.documents.operations.attachments.CloseableAttachmentResult;
 import net.ravendb.client.documents.operations.attachments.CloseableAttachmentsResult;
 import net.ravendb.client.documents.operations.counters.CountersDetail;
 import net.ravendb.client.documents.operations.counters.GetCountersOperation;
@@ -308,4 +310,111 @@ public class BulkInsertAttachmentsTest extends RemoteTestBase {
         }
     }
 
+    @Test
+    public void shouldUpdateDocumentChangeAfterInsertingAttachment() throws Exception {
+        int count = 10;
+        int attachments = 10;
+        int size = 16 * 1024;
+
+        try (IDocumentStore store = getDocumentStore()) {
+            Map<String, Map<String, byte[]>> streams = new HashMap<>();
+            Map<String, String> changeVectorsBefore = new HashMap<>();
+
+            for (int i = 0; i < count; i++) {
+                try (IDocumentSession session = store.openSession()) {
+                    String id = "user/" + i;
+                    User u = new User();
+                    u.setName("EGR_" + i);
+                    session.store(u, id);
+                    session.saveChanges();
+                    String changeVector = session.advanced().getChangeVectorFor(u);
+                    changeVectorsBefore.put(id, changeVector);
+                    streams.put(id, new HashMap<>());
+                }
+            }
+
+            Map<String, String> changeVectorsAfter = new HashMap<>();
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                for (String id : streams.keySet()) {
+                    BulkInsertOperation.AttachmentsBulkInsert attachmentsBulkInsert = bulkInsert.attachmentsFor(id);
+                    for (int j = 0; j < attachments; j++) {
+                        Random rnd = new Random();
+                        byte[] bArr = new byte[size];
+                        rnd.nextBytes(bArr);
+                        String name = String.valueOf(j);
+                        attachmentsBulkInsert.store(name, bArr);
+
+                        streams.get(id).put(name, bArr);
+                    }
+                }
+            }
+
+            for (String id : streams.keySet()) {
+                try (IDocumentSession session = store.openSession()) {
+                    List<AttachmentRequest> attachmentsNames = streams.get(id)
+                            .keySet()
+                            .stream()
+                            .map(x -> new AttachmentRequest(id, x))
+                            .collect(Collectors.toList());
+
+                    try (CloseableAttachmentsResult attachmentsResult = session.advanced().attachments().get(attachmentsNames)) {
+                        assertThat(attachmentsResult.hasNext())
+                                .isTrue();
+                        while (attachmentsResult.hasNext()) {
+                            AttachmentIteratorResult result = attachmentsResult.next();
+
+                            assertThat(result)
+                                    .isNotNull();
+
+                            assertThat(AttachmentsStreamTest.compareStreams(result.getStream(),
+                                    new ByteArrayInputStream(streams.get(id).get(result.getDetails().getName()))))
+                                    .isTrue();
+                        }
+                    }
+                }
+
+                try (IDocumentSession session = store.openSession()) {
+                    User u = session.load(User.class, id);
+                    String changeVector = session.advanced().getChangeVectorFor(u);
+                    changeVectorsAfter.put(id, changeVector);
+                }
+            }
+
+            for (Map.Entry<String, String> kvp : changeVectorsBefore.entrySet()) {
+                assertThat(changeVectorsAfter)
+                        .containsKey(kvp.getKey());
+                assertThat(RavenTestHelper.isChangeVectorUpdate(changeVectorsAfter.get(kvp.getKey()), kvp.getValue()))
+                        .isTrue();
+            }
+        }
+    }
+
+    @Test
+    public void storeWithContentType() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            String userId = "user/1";
+            byte[] bytes = new byte[] { 1, 2, 3 };
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                User user = new User();
+                user.setName("EGR");
+                bulkInsert.store(user, userId);
+
+                bulkInsert.attachmentsFor(userId).store("profile.png", bytes, "image/png");
+            }
+
+            try (IDocumentSession session = store.openSession();
+                 CloseableAttachmentResult attachment = session.advanced().attachments().get(userId, "profile.png")) {
+                assertThat(attachment.getDetails().getContentType())
+                        .isEqualTo("image/png");
+                assertThat(attachment.getDetails().getSize())
+                        .isEqualTo(bytes.length);
+                assertThat(attachment.getDetails().getRemoteParameters())
+                        .isNull();
+                assertThat(AttachmentsStreamTest.compareStreams(attachment.getData(), new ByteArrayInputStream(bytes)))
+                        .isTrue();
+            }
+        }
+    }
 }
