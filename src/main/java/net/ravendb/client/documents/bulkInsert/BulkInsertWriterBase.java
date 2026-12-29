@@ -45,6 +45,9 @@ public abstract class BulkInsertWriterBase implements Closeable {
         updateFlushTime();
     }
 
+    /**
+     * @return time of the last flush of the request body stream, or of the writer creation if nothing was flushed yet
+     */
     public Date getLastFlushToStream() {
         return _lastFlushToStream;
     }
@@ -106,7 +109,7 @@ public abstract class BulkInsertWriterBase implements Closeable {
                 if (forceFlush) {
                     // send this chunk
                     updateFlushTime();
-                    _requestBodyStream.flush();
+                    dst.flush();
                 }
 
             } catch (IOException e) {
