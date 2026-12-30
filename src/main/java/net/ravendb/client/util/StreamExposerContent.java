@@ -1,7 +1,6 @@
 package net.ravendb.client.util;
 
 import net.ravendb.client.primitives.ExceptionsUtils;
-import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.function.Supplier;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
@@ -49,7 +48,7 @@ public class StreamExposerContent implements HttpEntity {
 
     @Override
     public String getContentType() {
-        return ContentType.APPLICATION_JSON.toString();
+        return null;
     }
 
     @Override
@@ -98,7 +97,7 @@ public class StreamExposerContent implements HttpEntity {
 
     @Override
     public void close() throws IOException {
-        // no-op
+        _done.cancel(false);
     }
 
     protected Throwable getException() {

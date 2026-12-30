@@ -213,6 +213,17 @@ public class BulkInsertsTest extends RemoteTestBase {
     }
 
     @Test
+    public void streamExposerDoneAfterCloseShouldThrowWithoutCause() throws Exception {
+        BulkInsertOperation.BulkInsertStreamExposerContent streamExposer = new BulkInsertOperation.BulkInsertStreamExposerContent();
+
+        streamExposer.close();
+
+        assertThatThrownBy(streamExposer::done)
+                .isInstanceOf(BulkInsertProtocolViolationException.class)
+                .hasNoCause();
+    }
+
+    @Test
     public void storeAfterCloseShouldThrow() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             BulkInsertOperation bulkInsert = store.bulkInsert();

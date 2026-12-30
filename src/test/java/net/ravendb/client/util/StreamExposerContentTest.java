@@ -4,11 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class StreamExposerContentTest {
 
@@ -41,5 +44,32 @@ public class StreamExposerContentTest {
             content.complete();
             writeTo.get(30, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    public void closeShouldCancelTheRequestWaitingForTheStream() throws Exception {
+        StreamExposerContent content = new StreamExposerContent();
+        CompletableFuture<Void> writeTo = CompletableFuture.runAsync(() -> {
+            try {
+                content.writeTo(new ByteArrayOutputStream());
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        content.outputStream.get(30, TimeUnit.SECONDS);
+        content.close();
+
+        assertThat(content.isDone())
+                .isTrue();
+        assertThatThrownBy(() -> writeTo.get(30, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasRootCauseInstanceOf(CancellationException.class);
+    }
+
+    @Test
+    public void shouldNotSendContentType() {
+        assertThat(new StreamExposerContent().getContentType())
+                .isNull();
     }
 }

@@ -207,32 +207,35 @@ public abstract class BulkInsertWriterBase implements Closeable {
 
     @Override
     public void close() throws IOException {
-
-        if (this.streamExposer.isDone()) {
-            return;
-        }
-
         try {
-            if (_requestBodyStream != null) {
-                _currentWriteStream.write("]");
-                _currentWriteStream.flush();
+            if (this.streamExposer.isDone()) {
+                return;
+            }
 
-                try {
-                    waitForAsyncWrite();
-                } catch (InterruptedException | ExecutionException e) {
-                    throw ExceptionsUtils.unwrapException(e);
+            try {
+                if (_requestBodyStream != null) {
+                    _currentWriteStream.write("]");
+                    _currentWriteStream.flush();
+
+                    try {
+                        waitForAsyncWrite();
+                    } catch (InterruptedException | ExecutionException e) {
+                        throw ExceptionsUtils.unwrapException(e);
+                    }
+
+                    byte[] buffer = _memoryBuffer.toByteArray();
+                    _requestBodyStream.write(buffer);
+                    _requestBodyStream.flush();
+
+                    if (_isCompressionEnabled) {
+                        _requestBodyStream.close();
+                    }
                 }
-
-                byte[] buffer = _memoryBuffer.toByteArray();
-                _requestBodyStream.write(buffer);
-                _requestBodyStream.flush();
-
-                if (_isCompressionEnabled) {
-                    _requestBodyStream.close();
-                }
+            } finally {
+                streamExposer.done();
             }
         } finally {
-            streamExposer.done();
+            streamExposer.close();
         }
     }
 }
