@@ -8,6 +8,8 @@ import net.ravendb.client.documents.operations.counters.CountersDetail;
 import net.ravendb.client.documents.operations.counters.GetCountersOperation;
 import net.ravendb.client.infrastructure.entities.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Comparator;
 import java.util.List;
@@ -182,10 +184,9 @@ public class BulkInsertCountersTest extends RemoteTestBase {
         }
     }
 
-    @Test
-    public void incrementManyCounters() throws Exception {
-        int counterCount = 20_000;
-
+    @ParameterizedTest
+    @ValueSource(ints = { 128, 1000, 10_000, 50_000, 100_000 })
+    public void incrementManyCounters(int counterCount) throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             String userId1;
 

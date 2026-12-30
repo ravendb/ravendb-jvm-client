@@ -8,11 +8,14 @@ import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.bulkInsert.BulkInsertOptions;
 import net.ravendb.client.documents.operations.GetStatisticsOperation;
+import net.ravendb.client.documents.operations.backups.CompressionLevel;
 import net.ravendb.client.documents.session.BulkInsertOnProgressEventArgs;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.exceptions.BulkInsertInvalidOperationException;
 import net.ravendb.client.exceptions.documents.bulkinsert.BulkInsertAbortedException;
 import net.ravendb.client.exceptions.documents.bulkinsert.BulkInsertProtocolViolationException;
+import net.ravendb.client.http.HttpCompressionAlgorithm;
+import net.ravendb.client.infrastructure.entities.User;
 import net.ravendb.client.json.MetadataAsDictionary;
 import net.ravendb.client.primitives.EventHandler;
 import net.ravendb.client.primitives.NetISO8601Utils;
@@ -21,22 +24,117 @@ import net.ravendb.client.serverwide.operations.CreateDatabaseOperation;
 import net.ravendb.client.serverwide.operations.DeleteDatabasesOperation;
 import org.apache.commons.lang3.time.DateUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
 
 public class BulkInsertsTest extends RemoteTestBase {
 
+    private HttpCompressionAlgorithm compressionAlgorithm;
+
     @Override
     protected void customizeStore(DocumentStore store) {
         store.getConventions().setDisableTopologyUpdates(true);
+        if (compressionAlgorithm != null) {
+            store.getConventions().setHttpCompressionAlgorithm(compressionAlgorithm);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "NO_COMPRESSION, Gzip",
+            "NO_COMPRESSION, Zstd",
+            "OPTIMAL, Gzip",
+            "OPTIMAL, Zstd"
+    })
+    public void simple_Bulk_Insert(CompressionLevel compressionLevel, HttpCompressionAlgorithm compressionAlgorithm) throws Exception {
+        simpleBulkInsert(false, compressionLevel, compressionAlgorithm);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "NO_COMPRESSION, Gzip",
+            "NO_COMPRESSION, Zstd",
+            "OPTIMAL, Gzip",
+            "OPTIMAL, Zstd"
+    })
+    public void simple_Bulk_Insert_With_Ssl(CompressionLevel compressionLevel, HttpCompressionAlgorithm compressionAlgorithm) throws Exception {
+        simpleBulkInsert(true, compressionLevel, compressionAlgorithm);
+    }
+
+    private void simpleBulkInsert(boolean useSsl, CompressionLevel compressionLevel, HttpCompressionAlgorithm compressionAlgorithm) throws Exception {
+        this.compressionAlgorithm = compressionAlgorithm;
+
+        try (IDocumentStore store = useSsl ? getSecuredDocumentStore() : getDocumentStore()) {
+            BulkInsertOptions options = new BulkInsertOptions();
+            options.setCompressionLevel(compressionLevel);
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert(options)) {
+                for (int i = 0; i < 1000; i++) {
+                    FooBar fooBar = new FooBar();
+                    fooBar.setName("foobar/" + i);
+                    bulkInsert.store(fooBar, "FooBars/" + i);
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                assertThat(session.advanced().loadStartingWith(FooBar.class, "FooBars/", null, 0, 1000))
+                        .hasSize(1000);
+            }
+        }
+    }
+
+    @Test
+    public void bulk_Insert_Should_Throw_On_StoreAsync_Concurrent_Calls() throws Exception {
+        int numberOfCalls = 32;
+        ExecutorService executor = Executors.newFixedThreadPool(numberOfCalls);
+
+        try (IDocumentStore store = getDocumentStore()) {
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> calls = new ArrayList<>();
+                for (int i = 0; i < numberOfCalls; i++) {
+                    User user = new User();
+                    user.setId("myTest/");
+                    calls.add(executor.submit(() -> {
+                        start.await();
+                        bulkInsert.store(user);
+                        return null;
+                    }));
+                }
+                start.countDown();
+
+                List<Throwable> errors = new ArrayList<>();
+                for (Future<?> call : calls) {
+                    try {
+                        call.get(30, TimeUnit.SECONDS);
+                    } catch (ExecutionException e) {
+                        errors.add(e.getCause());
+                    }
+                }
+
+                assertThat(errors)
+                        .isNotEmpty()
+                        .allSatisfy(e -> assertThat(e)
+                                .isExactlyInstanceOf(BulkInsertInvalidOperationException.class)
+                                .hasMessageContaining("Bulk Insert store methods cannot be executed concurrently"));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test
@@ -386,6 +484,9 @@ public class BulkInsertsTest extends RemoteTestBase {
                 (sender, event) -> removedHandlerIds.add(event.getProgress().getLastProcessedId());
 
         try (IDocumentStore store = getDocumentStore()) {
+            // only the first document is flushed immediately, so subscribe before it is sent
+            store.changes(store.getDatabase(), "A").ensureConnectedNow();
+
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 bulkInsert.addOnProgress(removedHandler);
                 bulkInsert.addOnProgress((sender, event) -> keptHandlerIds.add(event.getProgress().getLastProcessedId()));

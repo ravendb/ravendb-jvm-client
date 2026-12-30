@@ -994,10 +994,9 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
         }
     }
 
-    @Test
-    public void canAppendALotOfTimeSeries() throws Exception {
-        int numberOfTimeSeries = 10 * 1024;
-
+    @ParameterizedTest
+    @ValueSource(ints = { 128, 1024, 10 * 1024, 100 * 1024 })
+    public void canAppendALotOfTimeSeries(int numberOfTimeSeries) throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             Date baseLine = DateUtils.truncate(new Date(), Calendar.DAY_OF_MONTH);
             String documentId = "users/ayende";
@@ -1220,20 +1219,23 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
                     assertThat(timeSeriesVal.getTimestamp())
                             .isEqualTo(DateUtils.addMinutes(baseLine, 1));
 
-                    List<AttachmentRequest> attachmentNames = streams
+                    List<AttachmentRequest> attachmentNames = streams.get(id)
                             .keySet()
                             .stream()
                             .map(x -> new AttachmentRequest(id, x))
                             .collect(Collectors.toList());
                     try (CloseableAttachmentsResult closeableAttachmentsResult
                                  = session.advanced().attachments().get(attachmentNames)) {
+                        assertThat(closeableAttachmentsResult.hasNext())
+                                .isTrue();
                         while (closeableAttachmentsResult.hasNext()) {
                             AttachmentIteratorResult item = closeableAttachmentsResult.next();
                             assertThat(item)
                                     .isNotNull();
                             assertThat(AttachmentsStreamTest.compareStreams(
                                     item.getStream(),
-                                    new ByteArrayInputStream(streams.get(id).get(item.getDetails().getName()))));
+                                    new ByteArrayInputStream(streams.get(id).get(item.getDetails().getName()))))
+                                    .isTrue();
                         }
                     }
                 }

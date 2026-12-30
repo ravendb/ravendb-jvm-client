@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,17 +52,20 @@ public class RavenDB_17745Test extends RemoteTestBase {
     }
 
     private static void bulkInsertWithDelay(DocumentStore store) throws Exception {
-        BulkInsertTestingHooks testing = new BulkInsertTestingHooks().setOverrideHeartbeatCheckInterval(READ_TIMEOUT);
+        AtomicInteger heartbeats = new AtomicInteger();
+        BulkInsertTestingHooks testing = new BulkInsertTestingHooks()
+                .setOverrideHeartbeatCheckInterval(READ_TIMEOUT)
+                .setOnSendHeartBeatAfterFlush(heartbeats::incrementAndGet);
 
         try (BulkInsertOperation bulk = testing.bulkInsert(store, null)) {
-            Thread.sleep(DELAY.toMillis());
+            delayAndAssertHeartbeats(heartbeats);
             bulk.store(user("Daniel"), "users/1");
             bulk.store(user("Yael"), "users/2");
 
-            Thread.sleep(DELAY.toMillis());
+            delayAndAssertHeartbeats(heartbeats);
             bulk.store(user("Ido"), "users/3");
 
-            Thread.sleep(DELAY.toMillis());
+            delayAndAssertHeartbeats(heartbeats);
         }
 
         try (IDocumentSession session = store.openSession()) {
@@ -69,6 +73,15 @@ public class RavenDB_17745Test extends RemoteTestBase {
             assertUser(session, "users/2", "Yael");
             assertUser(session, "users/3", "Ido");
         }
+    }
+
+    // C# lowers the read timeout of the server to READ_TIMEOUT, so a missing heartbeat fails the bulk insert.
+    // It can't be done for an external server, so check that enough heartbeats were sent to stay below that timeout.
+    private static void delayAndAssertHeartbeats(AtomicInteger heartbeats) throws InterruptedException {
+        int before = heartbeats.get();
+        Thread.sleep(DELAY.toMillis());
+        assertThat(heartbeats.get() - before)
+                .isGreaterThanOrEqualTo((int) (DELAY.toMillis() / READ_TIMEOUT));
     }
 
     private static void startStoreInTheMiddleOfAnHeartbeat(DocumentStore store) throws Exception {

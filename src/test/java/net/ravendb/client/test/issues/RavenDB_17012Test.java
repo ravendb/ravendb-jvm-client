@@ -11,6 +11,8 @@ import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.documents.session.timeSeries.TimeSeriesEntry;
 import net.ravendb.client.infrastructure.entities.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -23,10 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 public class RavenDB_17012Test extends RemoteTestBase {
 
-    @Test
-    public void can_SkipOverwriteIfUnchanged() throws Exception {
-        int docsCount = 500;
-
+    @ParameterizedTest
+    @ValueSource(ints = { 10, 500, 5_000 })
+    public void can_SkipOverwriteIfUnchanged(int docsCount) throws Exception {
         try (DocumentStore store = getDocumentStore()) {
             List<User> docs = new ArrayList<>();
 
@@ -34,6 +35,7 @@ public class RavenDB_17012Test extends RemoteTestBase {
 
                 for (int i = 0; i < docsCount; i++) {
                     User user = new User();
+                    user.setAge(i);
                     docs.add(user);
                     bulk.store(user, String.valueOf(i));
                 }
@@ -58,10 +60,9 @@ public class RavenDB_17012Test extends RemoteTestBase {
         }
     }
 
-    @Test
-    public void can_SkipOverwriteIfUnchanged_SomeDocuments() throws Exception {
-        int docsCount = 500;
-
+    @ParameterizedTest
+    @ValueSource(ints = { 10, 500, 5_000 })
+    public void can_SkipOverwriteIfUnchanged_SomeDocuments(int docsCount) throws Exception {
         try (DocumentStore store = getDocumentStore()) {
             List<User> docs = new ArrayList<>();
 

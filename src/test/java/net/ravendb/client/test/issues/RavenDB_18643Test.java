@@ -54,6 +54,9 @@ public class RavenDB_18643Test extends RemoteTestBase {
             store.maintenance().server().send(new CreateDatabaseOperation(new DatabaseRecord(dbName)));
 
             try {
+                // only the first document is flushed immediately, so subscribe before it is sent
+                store.changes(dbName, "A").ensureConnectedNow();
+
                 try (BulkInsertOperation bulkInsert = store.bulkInsert(dbName)) {
 
                     bulkInsert.addOnProgress((sender, event) -> lastInsertedDocId.add(event.getProgress().getLastProcessedId()));
