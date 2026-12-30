@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -85,6 +86,20 @@ public class RavenDB_9587Test extends RemoteTestBase {
             keys.add(entry.getKey());
             collectTimingKeys(entry.getValue().getTimings(), keys);
         }
+    }
+
+    @Test
+    public void cloneOfQueryPlanShouldKeepParametersOrder() {
+        Map<String, String> parameters = new LinkedHashMap<>();
+        for (String name : new String[]{"IsBoosting", "Count", "FieldName", "Term", "Zeta", "Alpha"}) {
+            parameters.put(name, "value");
+        }
+
+        QueryInspectionNode node = new QueryInspectionNode();
+        node.setParameters(parameters);
+
+        assertThat(node.clone().getParameters().keySet())
+                .containsExactly("IsBoosting", "Count", "FieldName", "Term", "Zeta", "Alpha");
     }
 
     @Test

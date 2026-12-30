@@ -1,7 +1,7 @@
 package net.ravendb.client.documents.queries.timings;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,7 +48,7 @@ public class QueryInspectionNode {
         cloned.setOperation(operation);
 
         if (parameters != null) {
-            cloned.setParameters(new HashMap<>(parameters));
+            cloned.setParameters(new LinkedHashMap<>(parameters));
         }
 
         if (children != null) {

@@ -197,6 +197,30 @@ public class RavenDB_22084Test extends RemoteTestBase {
         }
     }
 
+    // not in C# RavenDB-22084: WRITE_ENUMS_USING_INDEX enabled on the user's own mapper, saveEnumsAsIntegers is off.
+    // C# writes enums in patches by name unless SaveEnumsAsIntegersForPatching is set
+    @Test
+    public void patchWithWriteEnumsUsingIndexOnEntityMapperShouldWriteNames() throws Exception {
+        patchWithWriteEnumsUsingIndexOnEntityMapper(SessionPatchBehavior.JAVA_SCRIPT, false);
+    }
+
+    @Test
+    @EnableOnServer(thresholdVersion = "7.2")
+    public void patchWithWriteEnumsUsingIndexOnEntityMapperShouldWriteNames_JsonPatch() throws Exception {
+        patchWithWriteEnumsUsingIndexOnEntityMapper(SessionPatchBehavior.JSON_PATCH, false);
+    }
+
+    @Test
+    public void patchWithWriteEnumsUsingIndexOnEntityMapperAndSaveEnumsAsIntegersForPatchingShouldWriteIntegers() throws Exception {
+        patchWithWriteEnumsUsingIndexOnEntityMapper(SessionPatchBehavior.JAVA_SCRIPT, true);
+    }
+
+    @Test
+    @EnableOnServer(thresholdVersion = "7.2")
+    public void patchWithWriteEnumsUsingIndexOnEntityMapperAndSaveEnumsAsIntegersForPatchingShouldWriteIntegers_JsonPatch() throws Exception {
+        patchWithWriteEnumsUsingIndexOnEntityMapper(SessionPatchBehavior.JSON_PATCH, true);
+    }
+
     @Test
     public void setEntityMapperAfterInitializeShouldThrow() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
@@ -273,6 +297,40 @@ public class RavenDB_22084Test extends RemoteTestBase {
                     .isEqualTo("{\"parts\":[\"ENGINE\",\"GEARS\"]}");
             assertThat(getRawJson(store, machineId))
                     .isEqualTo("{\"checks\":{\"ENGINE\":\"BAD\"}}");
+        }
+    }
+
+    private void patchWithWriteEnumsUsingIndexOnEntityMapper(SessionPatchBehavior behavior, boolean saveEnumsAsIntegersForPatching) throws Exception {
+        try (IDocumentStore baseStore = getDocumentStore();
+             DocumentStore store = new DocumentStore(baseStore.getUrls(), baseStore.getDatabase())) {
+            ObjectMapper mapper = JsonExtensions.getDefaultEntityMapper();
+            mapper.enable(SerializationFeature.WRITE_ENUMS_USING_INDEX);
+
+            store.getConventions().setEntityMapper(mapper);
+            store.getConventions().setSessionPatchBehavior(behavior);
+            store.getConventions().setSaveEnumsAsIntegersForPatching(saveEnumsAsIntegersForPatching);
+            store.initialize();
+
+            String thingId = storeEntity(store, Thing.create());
+            String stuffId = storeEntity(store, Stuff.create());
+            String machineId = storeEntity(store, Machine.create());
+
+            try (IDocumentSession session = store.openSession()) {
+                session.advanced().patch(thingId, "status", Status.BAD);
+                session.advanced().<Stuff, Parts>patchArray(stuffId, "parts", parts -> parts.add(Parts.GEARS));
+                session.advanced().<Machine, Parts, Status>patchObject(machineId, "checks", checks -> checks.put(Parts.GEARS, Status.BAD));
+                session.saveChanges();
+            }
+
+            assertThat(getRawJson(store, thingId))
+                    .isEqualTo(saveEnumsAsIntegersForPatching ? "{\"status\":2}" : "{\"status\":\"BAD\"}");
+            assertThat(getRawJson(store, stuffId))
+                    .isEqualTo(saveEnumsAsIntegersForPatching ? "{\"parts\":[0,1]}" : "{\"parts\":[0,\"GEARS\"]}");
+
+            JsonNode checks = getRawDocument(store, machineId).get("checks");
+            assertThat(checks.size()).isEqualTo(2);
+            assertThat(checks.get("ENGINE").toString()).isEqualTo("1");
+            assertThat(checks.get("GEARS").toString()).isEqualTo(saveEnumsAsIntegersForPatching ? "2" : "\"BAD\"");
         }
     }
 

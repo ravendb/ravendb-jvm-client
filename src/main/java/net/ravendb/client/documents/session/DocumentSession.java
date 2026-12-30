@@ -1,6 +1,7 @@
 package net.ravendb.client.documents.session;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Defaults;
 import com.google.common.base.Stopwatch;
@@ -877,7 +878,7 @@ public class DocumentSession extends InMemoryDocumentSessionOperations
             return ((Enum<?>) value).ordinal();
         }
 
-        if (getConventions().isSaveEnumsAsIntegers()) {
+        if (getConventions().getEntityMapper().isEnabled(SerializationFeature.WRITE_ENUMS_USING_INDEX)) { // saveEnumsAsIntegers enables this mapper feature
             return JsonExtensions.enumToJsonNode(getConventions().getEntityMapper(), (Enum<?>) value);
         }
 
