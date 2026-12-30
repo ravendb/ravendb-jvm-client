@@ -9,7 +9,6 @@ import org.apache.hc.core5.http.HttpEntity;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -29,7 +28,7 @@ public class StreamExposerContent implements HttpEntity {
 
     @Override
     public InputStream getContent() throws IOException, UnsupportedOperationException {
-        throw new UnsupportedEncodingException();
+        throw new UnsupportedOperationException();
     }
 
     @Override
@@ -109,7 +108,7 @@ public class StreamExposerContent implements HttpEntity {
         } catch (CompletionException e) {
             return e.getCause();
         } catch (CancellationException e) {
-            return e;
+            return null;
         }
     }
 
