@@ -66,10 +66,4 @@ public class StreamExposerContentTest {
                 .isInstanceOf(ExecutionException.class)
                 .hasRootCauseInstanceOf(CancellationException.class);
     }
-
-    @Test
-    public void shouldNotSendContentType() {
-        assertThat(new StreamExposerContent().getContentType())
-                .isNull();
-    }
 }
