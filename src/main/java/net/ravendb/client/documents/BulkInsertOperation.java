@@ -350,7 +350,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         if (_onProgressInitialized && _unsubscribeChanges == null) {
             _unsubscribeChanges = _store.changes(_database, _nodeTag)
                     .forOperationId(_operationId)
-                    .subscribe(new BulkInsertObserver(this, _conventions));
+                    .subscribe(new BulkInsertObserver(this));
         }
     }
 

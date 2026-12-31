@@ -7,10 +7,12 @@ import net.ravendb.client.serverwide.DatabaseRecord;
 import net.ravendb.client.serverwide.operations.CreateDatabaseOperation;
 import net.ravendb.client.serverwide.operations.DeleteDatabasesOperation;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,6 +20,7 @@ public class RavenDB_18643Test extends RemoteTestBase {
 
 
     @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
     public void canGetProgressOfBulkInsert() throws Exception {
         List<String> lastInsertedDocId = new ArrayList<>();
 
