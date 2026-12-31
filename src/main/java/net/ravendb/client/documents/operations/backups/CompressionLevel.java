@@ -6,5 +6,6 @@ import net.ravendb.client.primitives.UseSharpEnum;
 public enum CompressionLevel {
     OPTIMAL,
     FASTEST,
-    NO_COMPRESSION
+    NO_COMPRESSION,
+    SMALLEST_SIZE
 }

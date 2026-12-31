@@ -1,5 +1,6 @@
 package net.ravendb.client.test.cluster;
 
+import com.google.common.base.Stopwatch;
 import net.ravendb.client.ClusterTestBase;
 import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.conventions.DocumentConventions;
@@ -13,12 +14,16 @@ import net.ravendb.client.infrastructure.entities.User;
 import net.ravendb.client.serverwide.DatabaseRecord;
 import net.ravendb.client.serverwide.commands.GetDatabaseTopologyCommand;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -111,9 +116,12 @@ public class ClusterModesForRequestExecutorTest extends ClusterTestBase {
 
                         for (int i = 0; i < 3; i++) {
                             try (IDocumentSession session = leaderStore.openSession()) {
-                                session.query(User.class)
+                                List<User> res = session.query(User.class)
+                                        .waitForNonStaleResults(Duration.ofSeconds(15))
                                         .whereStartsWith("name", "Ja")
                                         .toList();
+                                assertThat(res)
+                                        .hasSize(2);
 
                                 usedUrls.add(session.advanced().getCurrentSessionNode().getUrl().toLowerCase());
                             }
@@ -264,6 +272,127 @@ public class ClusterModesForRequestExecutorTest extends ClusterTestBase {
                 try (IDocumentSession session = leaderStore.openSession()) {
                     session.query(User.class)
                             .whereStartsWith("name", "Jo");
+                }
+            }
+        }
+    }
+
+    @Test
+    public void fastest_node_should_choose_the_node_without_delay() throws Exception {
+        // C# skips this test (RavenDB-9020) and delays the nodes with a proxy server, here the http client delays the requests
+        Set<Integer> delayedPorts = ConcurrentHashMap.newKeySet();
+
+        RequestExecutor.clearHttpClientsPool();
+        RequestExecutor.configureHttpClient = builder -> builder.addRequestInterceptorFirst((request, entityDetails, context) -> {
+            if (delayedPorts.contains(request.getAuthority().getPort())) {
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+
+        try (ClusterController cluster = createRaftCluster(3)) {
+            String databaseName = getDatabaseName();
+            cluster.createDatabase(new DatabaseRecord(databaseName), 3, cluster.getInitialLeader().getUrl());
+
+            DocumentConventions conventions = new DocumentConventions();
+            conventions.setReadBalanceBehavior(ReadBalanceBehavior.FASTEST_NODE);
+
+            try (DocumentStore store = new DocumentStore(cluster.getInitialLeader().getUrl(), databaseName)) {
+                store.setConventions(conventions);
+                store.initialize();
+
+                try (IDocumentSession session = store.openSession()) {
+                    User user = new User();
+                    user.setName("John Dow");
+                    session.store(user, "users/1");
+                    session.saveChanges();
+                }
+
+                RequestExecutor requestExecutor = store.getRequestExecutor();
+
+                assertThat(waitForValue(() -> requestExecutor.getTopologyNodes() != null ? requestExecutor.getTopologyNodes().size() : 0, 3))
+                        .isEqualTo(3);
+                assertThat(waitForValue(requestExecutor::inSpeedTestPhase, true))
+                        .isTrue();
+
+                // delay all nodes except the last one, the first node is the default choice
+                List<ServerNode> nodes = requestExecutor.getTopologyNodes();
+                ServerNode nodeWithoutDelay = nodes.get(2);
+                delayedPorts.add(URI.create(nodes.get(0).getUrl()).getPort());
+                delayedPorts.add(URI.create(nodes.get(1).getUrl()).getPort());
+
+                Stopwatch sw = Stopwatch.createStarted();
+                while (requestExecutor.inSpeedTestPhase() && sw.elapsed().getSeconds() < 30) {
+                    try (IDocumentSession session = store.openSession()) {
+                        session.load(User.class, "users/1");
+                    }
+                }
+
+                assertThat(requestExecutor.inSpeedTestPhase())
+                        .isFalse();
+                assertThat(requestExecutor.getFastestNode().currentNode.getUrl())
+                        .isEqualTo(nodeWithoutDelay.getUrl());
+            }
+        } finally {
+            RequestExecutor.configureHttpClient = null;
+            RequestExecutor.clearHttpClientsPool();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    public void fastest_node_should_fail_over_when_preferred_node_fails_during_speed_test(boolean withRequestTimeout) throws Exception {
+        try (ClusterController cluster = createRaftCluster(2)) {
+            String databaseName = getDatabaseName();
+            cluster.createDatabase(new DatabaseRecord(databaseName), 2, cluster.getInitialLeader().getUrl());
+
+            DocumentConventions conventions = new DocumentConventions();
+            conventions.setReadBalanceBehavior(ReadBalanceBehavior.FASTEST_NODE);
+            if (withRequestTimeout) {
+                conventions.setRequestTimeout(Duration.ofSeconds(30));
+            }
+
+            String[] urls = cluster.nodes.stream().map(ClusterNode::getUrl).toArray(String[]::new);
+
+            try (DocumentStore store = new DocumentStore(urls, databaseName)) {
+                store.setConventions(conventions);
+                store.initialize();
+
+                try (IDocumentSession session = store.openSession()) {
+                    User user = new User();
+                    user.setName("Jon Snow");
+                    session.store(user, "users/1");
+                    session.saveChanges();
+                }
+
+                for (ClusterNode node : cluster.nodes) {
+                    try (DocumentStore nodeStore = new DocumentStore(node.getUrl(), databaseName)) {
+                        nodeStore.getConventions().setDisableTopologyUpdates(true);
+                        nodeStore.initialize();
+
+                        assertThat(waitForDocument(User.class, nodeStore, "users/1"))
+                                .isTrue();
+                    }
+                }
+
+                RequestExecutor requestExecutor = store.getRequestExecutor();
+
+                assertThat(waitForValue(() -> requestExecutor.getTopologyNodes() != null ? requestExecutor.getTopologyNodes().size() : 0, 2))
+                        .isEqualTo(2);
+                assertThat(waitForValue(requestExecutor::inSpeedTestPhase, true))
+                        .isTrue();
+
+                cluster.disposeServer(requestExecutor.getFastestNode().currentNode.getClusterTag());
+
+                try (IDocumentSession session = store.openSession()) {
+                    User user = session.load(User.class, "users/1");
+                    assertThat(user)
+                            .isNotNull();
+                    assertThat(user.getName())
+                            .isEqualTo("Jon Snow");
                 }
             }
         }

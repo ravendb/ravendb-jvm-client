@@ -1,28 +1,38 @@
 package net.ravendb.client.util;
 
 import net.ravendb.client.primitives.ExceptionsUtils;
-import org.apache.hc.core5.http.ContentType;
-import org.apache.hc.core5.http.io.entity.AbstractHttpEntity;
+import org.apache.hc.core5.function.Supplier;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpEntity;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
-public class StreamExposerContent extends AbstractHttpEntity {
+public class StreamExposerContent implements HttpEntity {
     public final CompletableFuture<OutputStream> outputStream;
     protected final CompletableFuture<Void> _done;
+    private volatile String _contentEncoding;
 
     public StreamExposerContent() {
-        super(ContentType.APPLICATION_JSON, null, true);
         outputStream = new CompletableFuture<>();
         _done = new CompletableFuture<>();
     }
 
     @Override
     public InputStream getContent() throws IOException, UnsupportedOperationException {
-        throw new UnsupportedEncodingException();
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean isRepeatable() {
+        return false;
     }
 
     @SuppressWarnings("SameReturnValue")
@@ -37,12 +47,46 @@ public class StreamExposerContent extends AbstractHttpEntity {
     }
 
     @Override
+    public String getContentType() {
+        return null;
+    }
+
+    @Override
+    public String getContentEncoding() {
+        return _contentEncoding;
+    }
+
+    /**
+     * @param contentEncoding value of the Content-Encoding header of the request, null for none
+     */
+    public void setContentEncoding(String contentEncoding) {
+        _contentEncoding = contentEncoding;
+    }
+
+    @Override
     public long getContentLength() {
         return -1;
     }
 
     @Override
-    public void writeTo(OutputStream outputStream) {
+    public boolean isChunked() {
+        return true;
+    }
+
+    @Override
+    public Set<String> getTrailerNames() {
+        return Collections.emptySet();
+    }
+
+    @Override
+    public Supplier<List<? extends Header>> getTrailers() {
+        return null;
+    }
+
+    @Override
+    public void writeTo(OutputStream outputStream) throws IOException {
+        outputStream.flush();
+
         this.outputStream.complete(outputStream);
         try {
             _done.get();
@@ -53,7 +97,18 @@ public class StreamExposerContent extends AbstractHttpEntity {
 
     @Override
     public void close() throws IOException {
-        // no-op
+        _done.cancel(false);
+    }
+
+    protected Throwable getException() {
+        try {
+            _done.getNow(null);
+            return null;
+        } catch (CompletionException e) {
+            return e.getCause();
+        } catch (CancellationException e) {
+            return null;
+        }
     }
 
     public boolean complete() {
