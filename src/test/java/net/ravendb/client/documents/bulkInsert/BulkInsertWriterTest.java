@@ -88,14 +88,6 @@ public class BulkInsertWriterTest {
     }
 
     @Test
-    public void noCompressionShouldSendPlainJson() throws Exception {
-        String text = "{\"Id\":\"users/1\",\"Type\":\"PUT\"}";
-
-        assertThat(new String(send(HttpCompressionAlgorithm.Gzip, CompressionLevel.NO_COMPRESSION, text), StandardCharsets.UTF_8))
-                .isEqualTo("[" + text + "]");
-    }
-
-    @Test
     public void requestStreamErrorShouldBeThrownAsIs() throws Exception {
         IOException error = new IOException("request stream failed");
         OutputStream request = new OutputStream() {

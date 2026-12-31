@@ -51,8 +51,11 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TimeSeriesEntry val = session.timeSeriesFor(documentId, "Heartrate")
-                        .get()[0];
+                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "Heartrate")
+                        .get();
+                assertThat(vals)
+                        .hasSize(1);
+                TimeSeriesEntry val = vals[0];
 
                 assertThat(val.getValues())
                         .isEqualTo(new double[] { 59 });
@@ -731,6 +734,8 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
             try (IDocumentSession session = store.openSession()) {
                 User user = session.load(User.class, "users/ayende");
                 List<String> tsNames = session.advanced().getTimeSeriesFor(user);
+                assertThat(tsNames)
+                        .hasSize(2);
 
                 // should be sorted
                 assertThat(tsNames.get(0))
@@ -1147,8 +1152,11 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TimeSeriesEntry val = session.timeSeriesFor(documentId, "Heartrate")
-                        .get()[0];
+                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "Heartrate")
+                        .get();
+                assertThat(vals)
+                        .hasSize(1);
+                TimeSeriesEntry val = vals[0];
 
                 assertThat(val.getValues())
                         .isEqualTo(new double[] { 59 });
@@ -1266,7 +1274,8 @@ public class TimeSeriesBulkInsertTest extends RemoteTestBase {
                     }
                 }
 
-            }).hasMessageContaining("Time Series name cannot start with " + Constants.Headers.INCREMENTAL_TIME_SERIES_PREFIX + " prefix");
+            }).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Time Series name cannot start with " + Constants.Headers.INCREMENTAL_TIME_SERIES_PREFIX + " prefix");
         }
     }
 }

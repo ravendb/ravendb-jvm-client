@@ -180,7 +180,8 @@ public class BulkInsertCountersTest extends RemoteTestBase {
                     bulkInsert.countersFor(null)
                             .increment("votes", 1000);
                 }
-            }).hasMessageContaining("Document id cannot be null or empty");
+            }).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Document id cannot be null or empty");
         }
     }
 

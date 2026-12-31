@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class TypedBulkInsertTest extends RemoteTestBase {
 
     @Test
-    public <TValues> void canCreateSimpleTimeSeries() throws Exception {
+    public void canCreateSimpleTimeSeries() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
             Date baseline = RavenTestHelper.utcToday();
 
@@ -42,7 +42,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 bulkInsert.store(user, documentId);
 
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
                     TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> measure = new TypedTimeSeriesEntry<>();
                     measure.setTimestamp(baseline);
                     TimeSeriesTypedSessionTest.HeartRateMeasure measure2 = new TimeSeriesTypedSessionTest.HeartRateMeasure();
@@ -55,8 +55,11 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> val = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")
-                        .get()[0];
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
+                        .get();
+                assertThat(vals)
+                        .hasSize(1);
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> val = vals[0];
 
                 assertThat(val.getValue().getHeartRate())
                         .isEqualTo(59);
@@ -87,7 +90,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 measure.getValue().setHeartRate(59);
                 measure.setTag("watches/fitbit");
 
-                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 2), TimeSeriesTypedSessionTest.HeartRateMeasure.create(60), "watches/fitbit");
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 2), TimeSeriesTypedSessionTest.HeartRateMeasure.create(61), "watches/fitbit");
@@ -95,7 +98,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] val = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] val = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")
                         .get();
 
                 assertThat(val)
@@ -132,8 +135,11 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.StockPrice> val = session.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId)
-                        .get()[0];
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.StockPrice>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId)
+                        .get();
+                assertThat(vals)
+                        .hasSize(1);
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.StockPrice> val = vals[0];
 
                 assertThat(val.getValue().getClose())
                         .isEqualTo(1);
@@ -173,11 +179,10 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 User user = new User();
                 user.setName("Oren");
-                bulkInsert.store(user);
 
                 bulkInsert.store(user, documentId);
 
-                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 2), TimeSeriesTypedSessionTest.HeartRateMeasure.create(69), "watches/fitbit");
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 3), TimeSeriesTypedSessionTest.HeartRateMeasure.create(79), "watches/fitbit");
@@ -188,14 +193,14 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 User user = new User();
                 user.setName("Oren");
                 session.store(user, documentId);
-                session.timeSeriesFor(documentId, "heartrate")
+                session.timeSeriesFor(documentId, "Heartrate")
                         .delete(DateUtils.addMinutes(baseline, 2));
 
                 session.saveChanges();
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "heartrate")
+                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "Heartrate")
                         .get();
 
                 assertThat(vals)
@@ -229,14 +234,14 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 user.setName("Oren");
                 bulkInsert.store(user, documentId);
 
-                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "heartrate")) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId, "Heartrate")) {
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 2), TimeSeriesTypedSessionTest.HeartRateMeasure.create(70), "watches/apple");
                 }
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "heartrate")
+                TimeSeriesEntry[] vals = session.timeSeriesFor(documentId, "Heartrate")
                         .get();
 
                 assertThat(vals)
@@ -432,7 +437,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 bulkInsert.store(new User(), documentId1);
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.StockPrice> ts =
-                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId1, "nasdaq2")) {
+                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId1, "Nasdaq2")) {
                     TimeSeriesTypedSessionTest.StockPrice stockPrice = new TimeSeriesTypedSessionTest.StockPrice();
                     stockPrice.setOpen(7547.31);
                     stockPrice.setClose(7123.5);
@@ -442,7 +447,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
 
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> ts =
-                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "heartrate2")) {
+                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "Heartrate2")) {
                     TimeSeriesTypedSessionTest.HeartRateMeasure heartRateMeasure = new TimeSeriesTypedSessionTest.HeartRateMeasure();
                     heartRateMeasure.setHeartRate(76);
                     ts.append(new Date(), heartRateMeasure, "watches/apple");
@@ -452,7 +457,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 bulkInsert.store(new User(), documentId2);
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.StockPrice> ts =
-                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId2, "nasdaq")) {
+                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.StockPrice.class, documentId2, "Nasdaq")) {
                     TimeSeriesTypedSessionTest.StockPrice stockPrice = new TimeSeriesTypedSessionTest.StockPrice();
                     stockPrice.setOpen(7547.31);
                     stockPrice.setClose(7123.5);
@@ -462,7 +467,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
 
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> ts =
-                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")) {
+                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "Heartrate")) {
                     ts.append(new Date(), TimeSeriesTypedSessionTest.HeartRateMeasure.create(58), "fitbit");
                 }
             }
@@ -475,9 +480,42 @@ public class TypedBulkInsertTest extends RemoteTestBase {
 
                 // should be sorted
                 assertThat(tsNames.get(0))
-                        .isEqualTo("heartrate");
+                        .isEqualTo("Heartrate");
                 assertThat(tsNames.get(1))
-                        .isEqualTo("nasdaq");
+                        .isEqualTo("Nasdaq");
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = session.load(User.class, documentId1);
+                List<String> tsNames = session.advanced().getTimeSeriesFor(user);
+                assertThat(tsNames)
+                        .hasSize(2);
+
+                // should be sorted
+                assertThat(tsNames.get(0))
+                        .isEqualTo("Heartrate2");
+                assertThat(tsNames.get(1))
+                        .isEqualTo("Nasdaq2");
+            }
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> ts =
+                             bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")) {
+                    ts.append(DateUtils.addMinutes(RavenTestHelper.utcToday(), 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(58), "fitbit");
+                }
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User user = session.load(User.class, "users/ayende");
+                List<String> tsNames = session.advanced().getTimeSeriesFor(user);
+                assertThat(tsNames)
+                        .hasSize(2);
+
+                // should preserve original casing
+                assertThat(tsNames.get(0))
+                        .isEqualTo("Heartrate");
+                assertThat(tsNames.get(1))
+                        .isEqualTo("Nasdaq");
             }
         }
     }
@@ -823,7 +861,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
     @Test
     public void canStoreAndReadMultipleTimeseriesForDifferentDocuments() throws Exception {
         try (IDocumentStore store = getDocumentStore()) {
-            Date baseline = new Date();
+            Date baseline = RavenTestHelper.utcToday();
 
             String documentId1 = "users/ayende";
             String documentId2 = "users/grisha";
@@ -833,7 +871,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 user.setName("Oren");
                 bulkInsert.store(user, documentId1);
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "Heartrate")) {
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
                 }
 
@@ -842,14 +880,14 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 bulkInsert.store(user2, documentId2);
 
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "Heartrate")) {
                     timeSeriesBulkInsert.append(DateUtils.addMinutes(baseline, 1), TimeSeriesTypedSessionTest.HeartRateMeasure.create(59), "watches/fitbit");
                 }
             }
 
             try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "Heartrate")) {
                     TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> measure = new TypedTimeSeriesEntry<>();
                     measure.setTimestamp(DateUtils.addMinutes(baseline, 2));
                     measure.setTag("watches/fitbit");
@@ -859,7 +897,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 }
 
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "Heartrate")) {
                     TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> measure = new TypedTimeSeriesEntry<>();
                     measure.setTimestamp(DateUtils.addMinutes(baseline, 2));
                     measure.setTag("watches/fitbit");
@@ -869,7 +907,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 }
 
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "Heartrate")) {
                     TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> measure = new TypedTimeSeriesEntry<>();
                     measure.setTimestamp(DateUtils.addMinutes(baseline, 3));
                     measure.setTag("watches/apple-watch");
@@ -879,7 +917,7 @@ public class TypedBulkInsertTest extends RemoteTestBase {
                 }
 
                 try (BulkInsertOperation.TypedTimeSeriesBulkInsert<TimeSeriesTypedSessionTest.HeartRateMeasure> timeSeriesBulkInsert
-                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")) {
+                             = bulkInsert.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "Heartrate")) {
                     TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure> measure = new TypedTimeSeriesEntry<>();
                     measure.setTimestamp(DateUtils.addMinutes(baseline, 3));
                     measure.setTag("watches/apple-watch");
@@ -890,12 +928,12 @@ public class TypedBulkInsertTest extends RemoteTestBase {
             }
 
             try (IDocumentSession session = store.openSession()) {
-                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "heartrate")
+                TypedTimeSeriesEntry<TimeSeriesTypedSessionTest.HeartRateMeasure>[] vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId1, "Heartrate")
                         .get();
 
                 validateValues(baseline, vals);
 
-                vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "heartrate")
+                vals = session.timeSeriesFor(TimeSeriesTypedSessionTest.HeartRateMeasure.class, documentId2, "Heartrate")
                         .get();
 
                 validateValues(baseline, vals);
