@@ -171,26 +171,6 @@ public class RequestExecutorCompressionTest extends RemoteTestBase {
                 .isNull();
     }
 
-    @Test
-    public void canUseGzipInBulkInsert() throws Exception {
-        List<LoggedRequest> loggedRequests = canUseCompressionMethodInBulkInsert(HttpCompressionAlgorithm.Gzip);
-        assertThat(loggedRequests.size())
-                .isGreaterThanOrEqualTo(1);
-        LoggedRequest bulkInsert = loggedRequests.stream().filter(x -> x.getUrl().contains("bulk_insert")).findFirst().orElse(null);
-        assertThat(bulkInsert.getContentEncoding())
-                .isEqualTo(Constants.Headers.Encodings.GZIP);
-    }
-
-    @Test
-    public void canUseZstdInBulkInsert() throws Exception {
-        List<LoggedRequest> loggedRequests = canUseCompressionMethodInBulkInsert(HttpCompressionAlgorithm.Zstd);
-        assertThat(loggedRequests.size())
-                .isGreaterThanOrEqualTo(1);
-        LoggedRequest bulkInsert = loggedRequests.stream().filter(x -> x.getUrl().contains("bulk_insert")).findFirst().orElse(null);
-        assertThat(bulkInsert.getContentEncoding())
-                .isEqualTo(Constants.Headers.Encodings.ZSTD);
-    }
-
     @ParameterizedTest
     @MethodSource("compressionLevels")
     public void canUseCompressionLevelInBulkInsert(HttpCompressionAlgorithm algorithm, CompressionLevel compressionLevel) throws Exception {
