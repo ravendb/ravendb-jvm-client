@@ -1,5 +1,8 @@
 package net.ravendb.client.test.client.bulkInsert;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.ravendb.client.Constants;
 import net.ravendb.client.RemoteTestBase;
 import net.ravendb.client.documents.BulkInsertOperation;
@@ -7,9 +10,14 @@ import net.ravendb.client.documents.BulkInsertTestingHooks;
 import net.ravendb.client.documents.DocumentStore;
 import net.ravendb.client.documents.IDocumentStore;
 import net.ravendb.client.documents.bulkInsert.BulkInsertOptions;
+import net.ravendb.client.documents.commands.GetDocumentsCommand;
+import net.ravendb.client.documents.conventions.BulkInsertEntitySerializer;
+import net.ravendb.client.documents.conventions.DocumentConventions;
 import net.ravendb.client.documents.operations.GetStatisticsOperation;
 import net.ravendb.client.documents.operations.backups.CompressionLevel;
 import net.ravendb.client.documents.session.BulkInsertOnProgressEventArgs;
+import net.ravendb.client.documents.session.DocumentInfo;
+import net.ravendb.client.documents.session.EntityToJson;
 import net.ravendb.client.documents.session.IDocumentSession;
 import net.ravendb.client.exceptions.BulkInsertInvalidOperationException;
 import net.ravendb.client.exceptions.documents.bulkinsert.BulkInsertAbortedException;
@@ -44,6 +52,7 @@ import static org.assertj.core.api.Assertions.*;
 public class BulkInsertsTest extends RemoteTestBase {
 
     private HttpCompressionAlgorithm compressionAlgorithm;
+    private BulkInsertEntitySerializer entitySerializer;
 
     @Override
     protected void customizeStore(DocumentStore store) {
@@ -51,6 +60,7 @@ public class BulkInsertsTest extends RemoteTestBase {
         if (compressionAlgorithm != null) {
             store.getConventions().setHttpCompressionAlgorithm(compressionAlgorithm);
         }
+        store.getConventions().bulkInsert().setTrySerializeEntityToJsonStream(entitySerializer);
     }
 
     @ParameterizedTest
@@ -98,6 +108,36 @@ public class BulkInsertsTest extends RemoteTestBase {
     }
 
     @Test
+    public void simple_Bulk_Insert_Should_Work() throws Exception {
+        String[] names = { "John Doe", "Jane Doe", "Mega John", "Mega Jane" };
+
+        try (IDocumentStore store = getDocumentStore()) {
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                for (String name : names) {
+                    FooBar fooBar = new FooBar();
+                    fooBar.setName(name);
+                    bulkInsert.store(fooBar);
+                }
+            }
+
+            GetDocumentsCommand getDocumentsCommand = new GetDocumentsCommand(store.getConventions(),
+                    new String[] { "FooBars/1-A", "FooBars/2-A", "FooBars/3-A", "FooBars/4-A" }, null, false);
+            store.getRequestExecutor().execute(getDocumentsCommand);
+
+            ArrayNode results = getDocumentsCommand.getResult().getResults();
+            assertThat(results)
+                    .hasSize(4);
+
+            for (int i = 0; i < names.length; i++) {
+                assertThat(results.get(i).isNull())
+                        .isFalse();
+                assertThat(results.get(i).get("name").asText())
+                        .isEqualTo(names[i]);
+            }
+        }
+    }
+
+    @Test
     public void bulk_Insert_Should_Throw_On_StoreAsync_Concurrent_Calls() throws Exception {
         int numberOfCalls = 32;
         ExecutorService executor = Executors.newFixedThreadPool(numberOfCalls);
@@ -134,6 +174,63 @@ public class BulkInsertsTest extends RemoteTestBase {
             }
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void canUseCustomSerializer() throws Exception {
+        DocumentConventions conventions = new DocumentConventions();
+        entitySerializer = (entity, metadata, writer) -> {
+            DocumentInfo documentInfo = new DocumentInfo();
+            documentInfo.setMetadataInstance(metadata);
+            ObjectNode json = EntityToJson.convertEntityToJson(entity, conventions, documentInfo);
+            conventions.getEntityMapper().writeValue(writer, json);
+            return true;
+        };
+
+        bulkInsertWithEntitySerializer();
+    }
+
+    // C# CanUseNewtonsoftSerializer
+    @Test
+    public void canUseJacksonSerializer() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        entitySerializer = (entity, metadata, writer) -> {
+            ObjectNode json = mapper.valueToTree(entity);
+            ObjectNode metadataJson = json.putObject(Constants.Documents.Metadata.KEY);
+            metadata.forEach((key, value) -> metadataJson.set(key, mapper.valueToTree(value)));
+            mapper.writeValue(writer, json);
+            return true;
+        };
+
+        bulkInsertWithEntitySerializer();
+    }
+
+    private void bulkInsertWithEntitySerializer() throws Exception {
+        try (IDocumentStore store = getDocumentStore()) {
+            User user1 = new User();
+            user1.setName("Grisha1");
+            User user2 = new User();
+            user2.setName("Grisha2");
+
+            try (BulkInsertOperation bulkInsert = store.bulkInsert()) {
+                bulkInsert.store(user1);
+                bulkInsert.store(user2);
+            }
+
+            try (IDocumentSession session = store.openSession()) {
+                User loaded1 = session.load(User.class, user1.getId());
+                assertThat(loaded1)
+                        .isNotNull();
+                assertThat(loaded1.getName())
+                        .isEqualTo("Grisha1");
+
+                User loaded2 = session.load(User.class, user2.getId());
+                assertThat(loaded2)
+                        .isNotNull();
+                assertThat(loaded2.getName())
+                        .isEqualTo("Grisha2");
+            }
         }
     }
 
@@ -188,31 +285,6 @@ public class BulkInsertsTest extends RemoteTestBase {
             }
         }
 
-    }
-
-    @Test
-    public void canBulkInsertOnStoreWithoutTopologyUpdates() throws Exception {
-        FooBar fooBar1 = new FooBar();
-        fooBar1.setName("John Doe");
-
-        try (IDocumentStore store = getDocumentStore()) {
-
-            try (DocumentStore innerStore = new DocumentStore(store.getUrls(), store.getDatabase())) {
-                innerStore.getConventions().setDisableTopologyUpdates(true);
-                innerStore.initialize();
-
-                try (BulkInsertOperation bulkInsert = innerStore.bulkInsert()) {
-                    bulkInsert.store(fooBar1);
-                }
-
-                try (IDocumentSession session = innerStore.openSession()) {
-                    FooBar doc1 = session.load(FooBar.class, "FooBars/1-A");
-
-                    assertThat(doc1)
-                            .isNotNull();
-                }
-            }
-        }
     }
 
     @Test

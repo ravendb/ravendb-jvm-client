@@ -159,11 +159,25 @@ public class DocumentConventions {
 
     public static class BulkInsertConventions {
         private final DocumentConventions _conventions;
+        private BulkInsertEntitySerializer _trySerializeEntityToJsonStream;
         private int _timeSeriesBatchSize;
 
         public BulkInsertConventions(DocumentConventions conventions) {
             _conventions = conventions;
             _timeSeriesBatchSize = 1024;
+        }
+
+        public BulkInsertEntitySerializer getTrySerializeEntityToJsonStream() {
+            return _trySerializeEntityToJsonStream;
+        }
+
+        /**
+         * @param trySerializeEntityToJsonStream custom serializer of the entities stored with bulk insert,
+         *                                       null to always use the default serialization
+         */
+        public void setTrySerializeEntityToJsonStream(BulkInsertEntitySerializer trySerializeEntityToJsonStream) {
+            _conventions.assertNotFrozen();
+            _trySerializeEntityToJsonStream = trySerializeEntityToJsonStream;
         }
 
         public int getTimeSeriesBatchSize() {

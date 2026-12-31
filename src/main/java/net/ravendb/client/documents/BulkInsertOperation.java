@@ -11,6 +11,7 @@ import net.ravendb.client.documents.bulkInsert.BulkInsertWriter;
 import net.ravendb.client.documents.commands.GetNextOperationIdCommand;
 import net.ravendb.client.documents.commands.KillOperationCommand;
 import net.ravendb.client.documents.commands.batches.CommandType;
+import net.ravendb.client.documents.conventions.BulkInsertEntitySerializer;
 import net.ravendb.client.documents.conventions.DocumentConventions;
 import net.ravendb.client.documents.identity.GenerateEntityIdOnTheClient;
 import net.ravendb.client.documents.operations.backups.CompressionLevel;
@@ -36,6 +37,7 @@ import net.ravendb.client.json.MetadataAsDictionary;
 import net.ravendb.client.primitives.*;
 import net.ravendb.client.primitives.Timer;
 import net.ravendb.client.util.StreamExposerContent;
+import org.apache.commons.io.output.CloseShieldWriter;
 import org.apache.commons.lang3.NotImplementedException;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -143,6 +145,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
     private String _nodeTag;
 
 
+    private final BulkInsertEntitySerializer _customEntitySerializer;
     private final int _timeSeriesBatchSize;
 
     private final AtomicInteger _concurrentCheck = new AtomicInteger();
@@ -190,6 +193,7 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
         _countersOperation = new CountersBulkInsertOperation(this);
         _attachmentsOperation = new AttachmentsBulkInsertOperation(this);
 
+        _customEntitySerializer = _conventions.bulkInsert().getTrySerializeEntityToJsonStream();
         _timeSeriesBatchSize = _conventions.bulkInsert().getTimeSeriesBatchSize();
 
         _generateEntityIdOnTheClient = new GenerateEntityIdOnTheClient(_requestExecutor.getConventions(),
@@ -428,15 +432,18 @@ public class BulkInsertOperation extends BulkInsertOperationBase<Object> impleme
 
             _writer.flush();
 
-            DocumentInfo documentInfo = new DocumentInfo();
-            documentInfo.setMetadataInstance(metadata);
-            ObjectNode json = EntityToJson.convertEntityToJson(entity, _conventions, documentInfo, true);
+            if (_customEntitySerializer == null
+                    || !_customEntitySerializer.trySerialize(entity, metadata, CloseShieldWriter.wrap(_writer.getWriter()))) {
+                DocumentInfo documentInfo = new DocumentInfo();
+                documentInfo.setMetadataInstance(metadata);
+                ObjectNode json = EntityToJson.convertEntityToJson(entity, _conventions, documentInfo, true);
 
-            try (JsonGenerator generator =
-                         objectMapper.getFactory().createGenerator(_writer.getWriter())) {
-                generator.configure(JsonGenerator.Feature.AUTO_CLOSE_TARGET, false);
+                try (JsonGenerator generator =
+                             objectMapper.getFactory().createGenerator(_writer.getWriter())) {
+                    generator.configure(JsonGenerator.Feature.AUTO_CLOSE_TARGET, false);
 
-                generator.writeTree(json);
+                    generator.writeTree(json);
+                }
             }
 
             _writer.write("}");
